@@ -31,6 +31,12 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 
 ## Unreleased
 
+### PowerShell
+
+#### Fixed
+
+- On Linux and macOS, a module whose native library cannot load names the file the library needs that the system lacks under PowerShell 7.7 too. PowerShell 7.7's .NET 11 leaves the loader's reason out of its text, so the runtime reads it from `dlerror` and adds it on a line after .NET's text.
+
 ### cargo pwrs
 
 #### Fixed

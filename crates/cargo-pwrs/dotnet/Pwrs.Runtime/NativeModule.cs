@@ -1469,8 +1469,8 @@ namespace Pwrs
         /// <paramref name="source"/>. On Windows the load is NativeLibrary's,
         /// LoadLibraryExW searching the library's own folder first for what
         /// it imports, and a failure names what it lacks. Elsewhere a
-        /// failure has the runtime's text, which ends in dlerror's and
-        /// so names a missing dependency. A failure throws the type
+        /// failure has the runtime's text with the loader's reason after
+        /// it, which names a missing dependency. A failure throws the type
         /// NativeLibrary.Load throws, BadImageFormatException for a bad
         /// image and DllNotFoundException otherwise, with no inner
         /// exception, as the module's script rethrows the innermost.
@@ -1492,12 +1492,88 @@ namespace Pwrs
             }
             catch (DllNotFoundException e)
             {
-                throw new DllNotFoundException(source + " could not be loaded: " + e.Message);
+                throw new DllNotFoundException(source + " could not be loaded: " + WithLoaderReason(e.Message, path));
             }
             catch (BadImageFormatException e)
             {
-                throw new BadImageFormatException(source + " could not be loaded: " + e.Message);
+                throw new BadImageFormatException(source + " could not be loaded: " + WithLoaderReason(e.Message, path));
             }
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr DlOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string file, int mode);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr DlError();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int DlClose(IntPtr handle);
+
+        /// <summary>RTLD_NOW, the same on Linux, macOS and FreeBSD.</summary>
+        private const int RtldNow = 2;
+
+        /// <summary>
+        /// The libraries dlopen and dlerror are looked for in when the
+        /// process's global scope does not export them: glibc 2.34 on and
+        /// earlier glibc's libdl, FreeBSD's libc and macOS's libSystem.
+        /// </summary>
+        private static readonly string[] DlLibraries = { "libc.so.6", "libdl.so.2", "libc.so.7", "/usr/lib/libSystem.B.dylib" };
+
+        /// <summary>
+        /// <paramref name="message"/>, the runtime's text for a failed load of
+        /// <paramref name="path"/>, with the loader's reason on a line after
+        /// it when the text does not already hold it. .NET 10 and earlier end
+        /// the text with that reason; .NET 11 ends it before the reason.
+        /// </summary>
+        private static string WithLoaderReason(string message, string path)
+        {
+            string? reason = LoaderReason(path);
+            if (reason == null || message.Contains(reason)) return message;
+            return message.TrimEnd() + "\n" + reason;
+        }
+
+        /// <summary>
+        /// What dlerror says after dlopen of <paramref name="path"/> fails;
+        /// null when no dlopen and dlerror can be found, when the file opens,
+        /// or when dlerror says nothing. Both are resolved, and dlerror called
+        /// once, before the dlopen, since binding a call between a failed
+        /// dlopen and dlerror clears the reason. A file that opens is closed.
+        /// </summary>
+        private static string? LoaderReason(string path)
+        {
+            if (!TryDl(NativeLibrary.GetMainProgramHandle(), out DlOpen? open, out DlError? error, out DlClose? close))
+            {
+                foreach (string name in DlLibraries)
+                {
+                    if (NativeLibrary.TryLoad(name, out IntPtr lib) && TryDl(lib, out open, out error, out close)) break;
+                }
+            }
+            if (open == null || error == null || close == null) return null;
+            error();
+            IntPtr handle = open(path, RtldNow);
+            if (handle != IntPtr.Zero)
+            {
+                close(handle);
+                return null;
+            }
+            IntPtr text = error();
+            return text == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(text);
+        }
+
+        /// <summary>dlopen, dlerror and dlclose as <paramref name="lib"/> exports them; false when it lacks any.</summary>
+        private static bool TryDl(IntPtr lib, out DlOpen? open, out DlError? error, out DlClose? close)
+        {
+            open = null;
+            error = null;
+            close = null;
+            if (!NativeLibrary.TryGetExport(lib, "dlopen", out IntPtr openAt)
+                || !NativeLibrary.TryGetExport(lib, "dlerror", out IntPtr errorAt)
+                || !NativeLibrary.TryGetExport(lib, "dlclose", out IntPtr closeAt))
+            {
+                return false;
+            }
+            open = Marshal.GetDelegateForFunctionPointer<DlOpen>(openAt);
+            error = Marshal.GetDelegateForFunctionPointer<DlError>(errorAt);
+            close = Marshal.GetDelegateForFunctionPointer<DlClose>(closeAt);
+            return true;
         }
         public static IntPtr Export(IntPtr lib, string name) => NativeLibrary.GetExport(lib, name);
         /// <summary>Zero when the library has no such export.</summary>
