@@ -36,6 +36,7 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 #### Fixed
 
 - `cargo pwrs test --cpu-tiers x86-64` runs under PowerShell 7.7, whose .NET 11 starts only on an `x86-64-v2` CPU and keeps SSE3 through SSE4.2 and POPCNT under every `DOTNET_Enable*` switch. The run holds the module's Rust and `Pwrs.Cpu` at `x86-64`, leaves .NET's own vectors at `x86-64-v2`, and prints a line saying so before pwsh's run. An extension the JIT still reports that its .NET can turn off stops the run.
+- `cargo pwrs test` run from a pwsh installed outside the MSI's and the Store's folders, such as from Microsoft's zip, starts Windows PowerShell without that pwsh's modules on its `PSModulePath`. Windows PowerShell then loads its own `Microsoft.PowerShell.Security` and `Compress-Archive`, rather than failing to load pwsh's and leaving module auto-loading broken.
 - A command a cmdlet wraps is read from PowerShell 7.4.22, 7.5.13, 7.6.10 and 7.7.0, so in PowerShell 7.7 a wrapper declares the parameters 7.7 added to the command, such as `Join-Path`'s `-Extension`.
 
 ## 1.1.0
