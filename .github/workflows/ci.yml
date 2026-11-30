@@ -26,6 +26,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
           toolchain: stable
+      # Microsoft's pwsh 7.7.0 for macOS arm64, checked against the SHA-256
+      # its release publishes, first on `PATH` for every step after this
+      # one, so the suites run under it rather than the image's pwsh.
+      - name: pwsh 7.7.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          tarball=powershell-7.7.0-osx-arm64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/$tarball"
+          echo "76449f078f30193fce9cdf6610b77fda14f4224cafcbdf230245ec0dab9ef10d  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/pwsh-7.7.0"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/pwsh-7.7.0"
+          chmod +x "$RUNNER_TEMP/pwsh-7.7.0/pwsh"
+          echo "$RUNNER_TEMP/pwsh-7.7.0" >> "$GITHUB_PATH"
       # cargo pwrs test fetches the Pester it runs the suites under into
       # the toolchain, so the job installs none.
       - name: The pwsh this job runs on

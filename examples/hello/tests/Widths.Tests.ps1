@@ -62,8 +62,11 @@ Describe 'the type tag' {
 
 Describe 'a decimal' {
     It 'round-trips its value and its scale' {
-        Get-RustDecimalRoundTrip -Value ([decimal]'123.456') | Should -Be ([decimal]'123.456')
-        Get-RustDecimalRoundTrip -Value ([decimal]'123.456') -Scale | Should -Be 3
+        # Parsed, since a string cast's scale depends on the host, as the
+        # test below shows.
+        $value = [decimal]::Parse('123.456', [cultureinfo]::InvariantCulture)
+        Get-RustDecimalRoundTrip -Value $value | Should -Be $value
+        Get-RustDecimalRoundTrip -Value $value -Scale | Should -Be 3
     }
 
     It 'does not drop trailing zeros, which are scale and not value' {
@@ -75,11 +78,14 @@ Describe 'a decimal' {
     }
 
     It 'reports whatever scale the value arrived with, and does not pick one' {
-        # A string cast does not agree across hosts: pwsh 7 makes
-        # [decimal]'1.10' scale 1, Windows PowerShell 5.1 makes it 2.
-        # So the test reads the scale the host produced and checks that
-        # the round trip returns it, rather than writing either value in
-        # here. Parse and the d literal give 2 on both.
+        # A string cast does not agree across hosts. It converts through
+        # a double: pwsh 7.6 and earlier make [decimal]'1.10' 1.1, scale
+        # 1, and Windows PowerShell 5.1 makes it 1.10, scale 2. pwsh 7.7,
+        # whose .NET 11 converts a double to decimal exactly, makes it
+        # 1.1000000000000000888178419700, scale 28. So the test reads the
+        # scale the host produced and checks that the round trip returns
+        # it, rather than writing any of them in here. Parse and the d
+        # literal give 2 on every host.
         $cast = [decimal]'1.10'
         $arrived = [decimal]::GetBits($cast)[3] -shr 16 -band 0xFF
         Get-RustDecimalRoundTrip -Value $cast -Scale | Should -Be $arrived

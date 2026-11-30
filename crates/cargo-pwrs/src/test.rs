@@ -45,6 +45,22 @@ fn above_tier(tier: &str) -> &'static [&'static str] {
     }
 }
 
+/// The lowest x86-64 tier a .NET's JIT runs at, which no switch lowers.
+/// The x64 JIT of .NET 11 and later starts only on x86-64-v2 and keeps
+/// its extensions under any switch; earlier versions run at x86-64.
+fn jit_floor(dotnet_major: u32) -> Option<&'static str> {
+    (dotnet_major >= 11).then_some("x86-64-v2")
+}
+
+/// The extensions above `tier` that a JIT whose lowest tier is `floor`
+/// keeps under the tier's switches: those the floor has. None when the
+/// floor is at or below the tier.
+fn kept_by_floor(tier: &str, floor: Option<&str>) -> Vec<&'static str> {
+    let Some(floor) = floor else { return Vec::new() };
+    let above_floor = above_tier(floor);
+    above_tier(tier).iter().copied().filter(|e| !above_floor.contains(e)).collect()
+}
+
 /// Whether Windows PowerShell runs `Vector<T>` unaccelerated under `tier`.
 /// Its .NET Framework 4.8 JIT reads no switch an extension and widens
 /// `Vector<T>` to AVX2 wherever the CPU has it, so below x86-64-v3 the one
@@ -53,15 +69,22 @@ fn netfx_vectors_off(tier: &str) -> bool {
     matches!(tier, "x86-64" | "x86-64-v2")
 }
 
-/// The extensions above `tier` that pwsh's JIT still reports with the
-/// tier's switches set, read from a pwsh started for the purpose.
-fn jit_reports_above(tier: &str) -> Result<Vec<String>, Error> {
+/// What pwsh's JIT reports with a tier's switches set: its .NET's major
+/// version, and the extensions above the tier it still has.
+struct JitReport {
+    dotnet_major: u32,
+    still: Vec<String>,
+}
+
+/// pwsh's JIT with `tier`'s switches set, read from a pwsh started for
+/// the purpose; none for a tier no switch limits.
+fn jit_reports_above(tier: &str) -> Result<Option<JitReport>, Error> {
     let above = above_tier(tier);
     if above.is_empty() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let names = above.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
-    let probe = format!("@({names}) | Where-Object {{ ([type]('System.Runtime.Intrinsics.X86.' + $_))::IsSupported }}");
+    let probe = format!("[Environment]::Version.Major; @({names}) | Where-Object {{ ([type]('System.Runtime.Intrinsics.X86.' + $_))::IsSupported }}");
     let cache = pwsh::OwnCache::new()?;
     let mut cmd = Command::new(pwsh::pwsh_exe());
     cache.give(&mut cmd);
@@ -73,22 +96,43 @@ fn jit_reports_above(tier: &str) -> Result<Vec<String>, Error> {
     if !out.status.success() {
         return Err(Error::msg(format!("pwsh could not report its JIT's extensions under PWRS_CPU_MAX={tier}: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).split_whitespace().map(str::to_string).collect())
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut words = text.split_whitespace();
+    let first = words
+        .next()
+        .ok_or_else(|| Error::msg(format!("pwsh printed no .NET version under PWRS_CPU_MAX={tier}")))?;
+    let dotnet_major: u32 = first
+        .parse()
+        .map_err(|e| Error::msg(format!("pwsh's .NET version under PWRS_CPU_MAX={tier} read '{first}', not a number: {e}")))?;
+    Ok(Some(JitReport { dotnet_major, still: words.map(str::to_string).collect() }))
 }
 
 /// Refuses the tier run when pwsh's JIT reports an extension above `tier`
-/// under its switches: a .NET reading none of them would test the
-/// machine's own level under the tier's name.
-fn check_jit_tier(tier: &str) -> Result<(), Error> {
-    let still = jit_reports_above(tier)?;
-    if still.is_empty() {
-        return Ok(());
+/// under its switches that its .NET's lowest tier does not keep: a .NET
+/// reading none of them would test the machine's own level under the
+/// tier's name. Returns the line to print when that lowest tier keeps
+/// some, since the run then holds the module's Rust and `Pwrs.Cpu` at
+/// `tier` and .NET's own vectors at its floor.
+fn check_jit_tier(tier: &str) -> Result<Option<String>, Error> {
+    let Some(report) = jit_reports_above(tier)? else { return Ok(None) };
+    let floor = jit_floor(report.dotnet_major);
+    let kept = kept_by_floor(tier, floor);
+    let beyond: Vec<&str> = report.still.iter().map(String::as_str).filter(|e| !kept.contains(e)).collect();
+    if !beyond.is_empty() {
+        return Err(Error::msg(format!(
+            "pwsh's .NET JIT still reports {} under PWRS_CPU_MAX={tier}: this .NET reads none of {}, so the module's C# vector paths would run above the tier",
+            beyond.join(", "),
+            jit_switches(tier).join(", ")
+        )));
     }
-    Err(Error::msg(format!(
-        "pwsh's .NET JIT still reports {} under PWRS_CPU_MAX={tier}: this .NET reads none of {}, so the module's C# vector paths would run above the tier",
-        still.join(", "),
-        jit_switches(tier).join(", ")
-    )))
+    match floor {
+        Some(floor) if !report.still.is_empty() => Ok(Some(format!(
+            "pwrs: pwsh's .NET {} JIT runs no lower than {floor}, so under PWRS_CPU_MAX={tier} it keeps {}; the module's Rust and Pwrs.Cpu run at {tier}",
+            report.dotnet_major,
+            report.still.join(", ")
+        ))),
+        _ => Ok(None),
+    }
 }
 
 /// `cargo test`, the build, and the Pester suites; then the suites once
@@ -160,7 +204,10 @@ pub fn run(opts: &BuildOptions, cpu_tiers: Option<&[String]>) -> Result<(), Erro
             // SAFETY: as above.
             unsafe { std::env::set_var(switch, "0") };
         }
-        let pwsh_run = check_jit_tier(tier).and_then(|()| {
+        let pwsh_run = check_jit_tier(tier).and_then(|floor_line| {
+            if let Some(line) = floor_line {
+                eprintln!("{line}");
+            }
             eprintln!("pwrs: Pester in pwsh under PWRS_CPU_MAX={tier}");
             pwsh::stream_pwsh_script(&script, &args)
         });
@@ -285,9 +332,23 @@ mod tests {
         assert!(super::netfx_vectors_off("x86-64") && super::netfx_vectors_off("x86-64-v2") && !super::netfx_vectors_off("x86-64-v3"));
     }
 
-    /// The pwsh on this machine limits its JIT under each tier's switches,
-    /// so a .NET that renames one fails here, before a tier run would test
-    /// the machine's own level under the tier's name.
+    #[test]
+    fn a_dotnet_floor_keeps_only_the_extensions_it_has() {
+        assert_eq!(super::jit_floor(10), None);
+        assert_eq!(super::jit_floor(11), Some("x86-64-v2"));
+        let v2 = Some("x86-64-v2");
+        assert_eq!(super::kept_by_floor("x86-64", v2), ["Sse3", "Ssse3", "Sse41", "Sse42", "Popcnt"]);
+        for tier in ["x86-64-v2", "x86-64-v3", "x86-64-v4", "native"] {
+            assert!(super::kept_by_floor(tier, v2).is_empty(), "{tier}");
+        }
+        assert!(super::kept_by_floor("x86-64", None).is_empty());
+    }
+
+    /// The pwsh on this machine limits its JIT under each tier's switches
+    /// down to its .NET's lowest tier and keeps exactly that tier's
+    /// extensions, so a .NET that renames a switch or raises its lowest
+    /// tier fails here, before a tier run would test the machine's own
+    /// level under the tier's name.
     #[test]
     fn the_pwsh_here_holds_its_jit_under_each_tiers_switches() {
         if !cfg!(target_arch = "x86_64") {
@@ -299,8 +360,12 @@ mod tests {
             return;
         }
         for tier in ["x86-64", "x86-64-v2", "x86-64-v3"] {
-            let still = super::jit_reports_above(tier).expect("pwsh reports its JIT's extensions");
-            assert!(still.is_empty(), "pwsh's JIT still reports {still:?} under {tier}'s switches");
+            let report = super::jit_reports_above(tier).expect("pwsh reports its JIT's extensions").expect("a tier with switches is probed");
+            let mut still = report.still.clone();
+            still.sort();
+            let mut kept: Vec<String> = super::kept_by_floor(tier, super::jit_floor(report.dotnet_major)).iter().map(|e| e.to_string()).collect();
+            kept.sort();
+            assert_eq!(still, kept, "pwsh's .NET {} JIT under {tier}'s switches", report.dotnet_major);
         }
     }
 

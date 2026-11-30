@@ -373,7 +373,7 @@ impl Wrapper for GetRustChildItem {
 
 `impl Wrapper for GetRustProcess {}` makes a proxy that forwards everything as it is.
 
-- The declarations are copied when the module is built, from the command's own assemblies and never from a PowerShell installed on the building machine. PowerShell 7's come from its NuGet packages at the newest release of each minor version from 7.4: 7.4.22, 7.5.13 and 7.6.9, each for Windows and for Unix. Windows PowerShell's come from its own assemblies on Windows.
+- The declarations are copied when the module is built, from the command's own assemblies and never from a PowerShell installed on the building machine. PowerShell 7's come from its NuGet packages at the newest release of each minor version from 7.4: 7.4.22, 7.5.13, 7.6.10 and 7.7.0, each for Windows and for Unix. Windows PowerShell's come from its own assemblies on Windows.
 - A parameter every release declares alike is a property of the cmdlet. One a release adds, drops or declares otherwise is declared at bind time for the running release and platform, so `Join-RustPath -ChildPath b, c` works in PowerShell 7.6 and is refused in 7.5 and in Windows PowerShell, as `Join-Path`'s is. Such a parameter shows in `Get-Command -Syntax` and in completion but not in the module's help file.
 - The command's own dynamic parameters, such as the FileSystem provider's `-File` and `-Directory`, are taken from the command at bind time and forwarded.
 - `-WhatIf`, `-Confirm`, the preference common parameters, `-ErrorVariable`, `-WarningVariable` and `-InformationVariable` go to the command, so its errors, warnings and prompts reach the caller as they do from the command run directly, as they do from a `ProxyCommand.Create` proxy.

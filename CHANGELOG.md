@@ -29,6 +29,15 @@ Documentation lists changes to the documentation alone. Within each,
 changes are listed as Breaking, Added, Changed, Removed and Fixed.
 0.5.0 and earlier list their changes by kind alone.
 
+## Unreleased
+
+### cargo pwrs
+
+#### Fixed
+
+- `cargo pwrs test --cpu-tiers x86-64` runs under PowerShell 7.7, whose .NET 11 starts only on an `x86-64-v2` CPU and keeps SSE3 through SSE4.2 and POPCNT under every `DOTNET_Enable*` switch. The run holds the module's Rust and `Pwrs.Cpu` at `x86-64`, leaves .NET's own vectors at `x86-64-v2`, and prints a line saying so before pwsh's run. An extension the JIT still reports that its .NET can turn off stops the run.
+- A command a cmdlet wraps is read from PowerShell 7.4.22, 7.5.13, 7.6.10 and 7.7.0, so in PowerShell 7.7 a wrapper declares the parameters 7.7 added to the command, such as `Join-Path`'s `-Extension`.
+
 ## 1.1.0
 
 ### PowerShell
