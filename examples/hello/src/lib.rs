@@ -2139,7 +2139,13 @@ impl Cmdlet for WatchRustFolder {
         let mut seen: Vec<(String, bool)> = Vec::new();
         while (seen.len() as i64) < count && !ps.stopping() {
             match names.recv_timeout(std::time::Duration::from_millis(50)) {
-                Ok((name, thread)) => seen.push((name, thread != pipeline)),
+                // macOS reports one file's creation more than once at times,
+                // so each file counts once.
+                Ok((name, thread)) => {
+                    if !seen.iter().any(|(known, _)| *known == name) {
+                        seen.push((name, thread != pipeline));
+                    }
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -2190,7 +2196,14 @@ impl Cmdlet for WatchRustFolderQueue {
         let mut names: Vec<String> = Vec::new();
         while (names.len() as i64) < count {
             match events.wait(&id, None)? {
-                Some(record) => names.push(String::from_ps(&record.source_event_args.get("Name")?)?),
+                // macOS reports one file's creation more than once at times,
+                // so each file counts once.
+                Some(record) => {
+                    let name = String::from_ps(&record.source_event_args.get("Name")?)?;
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
                 None => break,
             }
         }
