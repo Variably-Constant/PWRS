@@ -411,23 +411,79 @@ namespace Pwrs
         internal static void SetOwnRecord(Exception exception, string id, ErrorCategory category, object? target)
         {
             if (exception is not IContainsErrorRecord) return;
-            for (Type? type = exception.GetType(); type != null && type != typeof(Exception); type = type.BaseType)
+            FieldInfo? stored = RecordFields.GetOrAdd(exception.GetType(), RecordField);
+            if (stored == null) return;
+            try
             {
-                FieldInfo? stored = type.GetField("_errorRecord", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                if (stored == null || stored.FieldType != typeof(ErrorRecord)) continue;
-                try
-                {
-                    stored.SetValue(exception, new ErrorRecord(new ParentContainsErrorRecordException(exception), id, category, target));
-                }
-                catch (Exception)
-                {
-                    // The exception keeps the record it makes for itself.
-                }
-                return;
+                stored.SetValue(exception, new ErrorRecord(new ParentContainsErrorRecordException(exception), id, category, target));
+            }
+            catch (Exception)
+            {
+                // The exception keeps the record it makes for itself.
             }
         }
 
+        /// <summary>The record field <see cref="RecordField"/> found for each exception type so far.</summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, FieldInfo?> RecordFields =
+            new System.Collections.Concurrent.ConcurrentDictionary<Type, FieldInfo?>();
+
+        /// <summary>The most derived _errorRecord field of type ErrorRecord in <paramref name="exceptionType"/> and its bases, or null.</summary>
+        private static FieldInfo? RecordField(Type exceptionType)
+        {
+            for (Type? type = exceptionType; type != null && type != typeof(Exception); type = type.BaseType)
+            {
+                FieldInfo? stored = type.GetField("_errorRecord", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (stored != null && stored.FieldType == typeof(ErrorRecord)) return stored;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// What a type name resolved to: the type's constructor taking a
+        /// message and an inner exception and the one taking a message, or
+        /// why the type cannot be made, which stays true of that type.
+        /// </summary>
+        private sealed class Maker
+        {
+            internal readonly string TypeName;
+            internal readonly ConstructorInfo? WithInner;
+            internal readonly ConstructorInfo? Plain;
+            internal readonly string? Refusal;
+
+            internal Maker(string typeName, ConstructorInfo? withInner, ConstructorInfo? plain, string? refusal)
+            {
+                TypeName = typeName;
+                WithInner = withInner;
+                Plain = plain;
+                Refusal = refusal;
+            }
+        }
+
+        /// <summary>
+        /// Each type name resolved so far, so an error names its type at the
+        /// cost of one lookup. A name that resolved to no type is not kept,
+        /// since a type of that name can be defined later in the process.
+        /// </summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Maker> Makers =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, Maker>(StringComparer.Ordinal);
+
         private static Exception Construct(string typeName, string message, Exception? inner)
+        {
+            if (!Makers.TryGetValue(typeName, out Maker? maker)) maker = Makers.GetOrAdd(typeName, Resolve(typeName));
+            if (maker.Refusal != null) throw new ArgumentException(maker.Refusal);
+            if (maker.WithInner != null) return (Exception)maker.WithInner.Invoke(new object?[] { message, inner });
+            if (inner == null && maker.Plain != null) return (Exception)maker.Plain.Invoke(new object[] { message });
+            throw new ArgumentException(inner == null
+                ? $"{maker.TypeName} has no public constructor taking a message"
+                : $"{maker.TypeName} has no public constructor taking a message and an inner exception");
+        }
+
+        /// <summary>
+        /// The type <paramref name="typeName"/> names, resolved as PowerShell
+        /// resolves a type literal, and its two constructors. Throws for a
+        /// name that resolves to no type.
+        /// </summary>
+        private static Maker Resolve(string typeName)
         {
             Type type;
             try
@@ -438,14 +494,9 @@ namespace Pwrs
             {
                 throw new ArgumentException($"no type is named {typeName}");
             }
-            if (!typeof(Exception).IsAssignableFrom(type)) throw new ArgumentException($"{type.FullName} is not an exception type");
-            ConstructorInfo? withInner = type.GetConstructor(new[] { typeof(string), typeof(Exception) });
-            if (withInner != null) return (Exception)withInner.Invoke(new object?[] { message, inner });
-            ConstructorInfo? plain = inner == null ? type.GetConstructor(new[] { typeof(string) }) : null;
-            if (plain != null) return (Exception)plain.Invoke(new object[] { message });
-            throw new ArgumentException(inner == null
-                ? $"{type.FullName} has no public constructor taking a message"
-                : $"{type.FullName} has no public constructor taking a message and an inner exception");
+            string name = type.FullName ?? typeName;
+            if (!typeof(Exception).IsAssignableFrom(type)) return new Maker(name, null, null, $"{name} is not an exception type");
+            return new Maker(name, type.GetConstructor(new[] { typeof(string), typeof(Exception) }), type.GetConstructor(new[] { typeof(string) }), null);
         }
 
         /// <summary>
