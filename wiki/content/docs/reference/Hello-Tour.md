@@ -1402,6 +1402,69 @@ module's own library, the one file every build ships there.
 
 See [How To Ship A Prebuilt Native File](../how-to/How-To-Ship-A-Prebuilt-Native-File.md).
 
+## Get-RustEngine, New-RustTemporaryDirectory, suggest_greeting and Wait-RustDebugAttach: what a newer PowerShell has
+
+`Get-RustEngine` writes what `pwrs::engine()` reports, from which a
+module decides whether to use an API only a newer release has. In pwsh
+7.7.0:
+
+```text
+PS> Get-RustEngine
+
+Name                           Value
+----                           -----
+Version                        7.7.0
+Edition                        Core
+DotNet                         11.0.0
+AtLeast77                      True
+```
+
+In pwsh 7.6.10 it writes `7.6.10`, `Core`, `10.0.15` and `False`.
+
+`New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`, which
+PowerShell 7.7 added. In 7.7.0 `New-RustTemporaryDirectory -Prefix tour-`
+makes a folder whose name starts `tour-`. In 7.6.10 the wrapper declares
+none of the command's parameters, so `-Prefix` is not found, and the bare
+call ends with its reason:
+
+```text
+New-RustTemporaryDirectory wraps New-TemporaryDirectory, which PowerShell 7.6 does not have; PowerShell 7.7 added it
+```
+
+`suggest_greeting` is hello's `#[feedback]` provider. After
+`Get-Greetin -Name x` fails, PowerShell's `FeedbackHub` gets this from it
+in pwsh 7.7.0 and 7.6.10 alike: the header, the two actions, and the
+footer.
+
+```text
+CommandNotFound ObjectNotFound System.Management.Automation.CommandNotFoundException at C:\Projects\pwrs
+  Get-Greeting -Name World
+  Get-Help Get-Greeting # after: Get-Greetin -Name x
+The term 'Get-Greetin' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+```
+
+`Wait-RustDebugAttach` listens through `PsEvents::on_debug_attach` for
+`Debug-Runspace` to attach to its runspace, which 7.7 announces. Before
+7.7 it listens for nothing and returns at once.
+
+`Engine.Tests.ps1`, `Wrapped.Tests.ps1` and `Feedback.Tests.ps1` check
+that:
+
+- `Get-RustEngine` agrees with `$PSVersionTable` and the runtime's .NET
+  version in every host
+- `Wait-RustDebugAttach`'s callback runs when `Debug-Runspace` attaches
+  from a second runspace, `debugger_attached` reads false and then true,
+  and the event still reaches `Get-Event` unless an `-Action` takes it
+- `New-RustTemporaryDirectory` declares `New-TemporaryDirectory`'s
+  parameters and runs it in 7.7, and refuses with the reason before 7.7
+  and in Windows PowerShell
+- the provider answers a missing command and another error with what its
+  context said, gives nothing for a line about something else, and is
+  removed by `Remove-Module`
+
+See [How To Call .NET From Rust](../how-to/How-To-Call-DotNet-From-Rust.md#an-api-only-newer-powershell-has) and [How To Add A Feedback Provider](../how-to/How-To-Add-A-Feedback-Provider.md).
+
 ## The export
 
 ```rust
@@ -1411,7 +1474,8 @@ pwrs::export_module! {
     classes: [Person, Counter, Note, /* ... */ Vector, Tally, ByteStream, Fraction, Descending, Failure, Wide],
     enums: [Signal],
     completers: [complete_color],
-    transforms: [as_bytes],
+    transforms: [as_bytes, level_word],
+    feedback: [suggest_greeting],
     dynamic_params: [GetRustReading, GetRustBlindReading],
     on_load: make_registration,
     on_import: count_import,
@@ -1420,4 +1484,4 @@ pwrs::export_module! {
 }
 ```
 
-Every cmdlet, class, enum, completer, transform and dynamic-parameter provider must be listed here; the position in each list is the id the generated C# and the Rust runtime both use. `Ink` is not listed: a `#[psenum(clr = ...)]` mirror declares no type, so it has no id.
+Every cmdlet, class, enum, completer, transform, feedback provider and dynamic-parameter provider must be listed here; the position in each list is the id the generated C# and the Rust runtime both use. `Ink` is not listed: a `#[psenum(clr = ...)]` mirror declares no type, so it has no id.
