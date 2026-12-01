@@ -4751,6 +4751,26 @@ pub struct StringReading {
     pub seen: i64,
 }
 
+/// Writes the length in UTF-16 units of the string it is handed, `''`
+/// included: its mandatory `[string]` parameter is declared
+/// `[AllowEmptyString()]`.
+///
+/// # Examples
+/// Measure-RustStringLength ''
+#[cmdlet(verb = "Measure", noun = "RustStringLength", output = ["System.Int64"])]
+#[derive(Default)]
+pub struct MeasureRustStringLength {
+    /// The string, read as the caller's own object.
+    #[param(mandatory, position = 0, allow_empty_string)]
+    pub input_object: PsString,
+}
+
+impl Cmdlet for MeasureRustStringLength {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        ps.write(self.input_object.text()?.encode_utf16().count() as i64)
+    }
+}
+
 /// Reads each string as the object the caller handed it. `-InputObject` is
 /// a `[string]` parameter whose value reaches Rust as the caller's own
 /// string, read in place and counted by its identity in a table that keeps
@@ -6598,7 +6618,7 @@ pwrs::export_module! {
         NewRustBallast, SetRustBallast, InvokeHelloHelper, StartHelloHelper, StopHelloHelper, GetHelloNativeFile, GetHelloLibraryFolder, GetRustEngine, WaitRustDebugAttach, GetRustRoute, MeasureRustInput,
         SendRustEvent, GetRustApartment, NewRustByteStream, NewRustFailure, SetRustBytes, NewRustWide,
         WatchRustFolder, WatchRustFolderQueue, TestRustComDictionary, GetRustComItem, NewRustComWeakReference, InvokeRustWmiQuery, RegisterRustComEvent, GetRustComEventCount, ReceiveRustTicks, GetRustFractionValue, GetRustCelsius, MeasureRustShape, ConfirmRustThing,
-        GetRustPage, TestRustUnpaged, SplitRustEven, GetRustLevel, MeasureRustString, NewRustOrderedTable, StartRustCount, StartRustTally, GetRustSquares, AddRustTotal, AddRustLedgerEntry,
+        GetRustPage, TestRustUnpaged, SplitRustEven, GetRustLevel, MeasureRustString, MeasureRustStringLength, NewRustOrderedTable, StartRustCount, StartRustTally, GetRustSquares, AddRustTotal, AddRustLedgerEntry,
         SetRustSetting, RemoveRustSetting, GetRustSetting, TestRustUntransacted,
         GetRustOldGreeting, GetRustSalute, GetRustPreview,
     ],

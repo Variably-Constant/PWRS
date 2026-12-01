@@ -437,6 +437,17 @@ fn declared_clr<'a>(args: &'a ParamArgs, lowered: &'a Lowered) -> Option<&'a str
     }
 }
 
+/// Whether the shell declares the parameter as one string: its declared
+/// CLR type is `string`, or it is a `PsString`, whose `PsTyped` impl
+/// gives `string` when the descriptor is built, an `Option` of one
+/// included.
+fn declares_string(args: &ParamArgs, lowered: &Lowered) -> bool {
+    match declared_clr(args, lowered) {
+        Some(clr) => matches!(clr, "string" | "System.String"),
+        None => matches!(&lowered.inner, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "PsString")),
+    }
+}
+
 /// Whether the shell declares the parameter as an array.
 fn declares_array(args: &ParamArgs, lowered: &Lowered) -> bool {
     match declared_clr(args, lowered) {
@@ -482,10 +493,10 @@ fn collect_params(fields: &mut Fields) -> Result<Vec<ParamSpec>> {
                 "#[param(allow_empty_collection)] needs a collection parameter, one that is passed as a handle (Vec<T>, or a PsObject declared as an array with clr), not one passed inline",
             ));
         }
-        if args.allow_empty_string && lowered.slot != Slot::Str16 {
+        if args.allow_empty_string && !declares_string(&args, &lowered) {
             return Err(syn::Error::new_spanned(
                 &field.ty,
-                "#[param(allow_empty_string)] needs a string parameter (String, PathBuf, or an Option of either)",
+                "#[param(allow_empty_string)] needs a string parameter (String, PathBuf, PsString, or an Option of one)",
             ));
         }
         if args.validate_length.is_some() && !matches!(declared_clr(&args, &lowered), Some("string" | "string[]" | "System.String" | "System.String[]")) {
@@ -930,7 +941,7 @@ mod tests {
 
     #[test]
     fn allow_empty_string_takes_a_string_parameter_and_refuses_any_other() {
-        for accepted in ["String", "Option<String>", "std::path::PathBuf"] {
+        for accepted in ["String", "Option<String>", "std::path::PathBuf", "PsString", "Option<PsString>", "pwrs::PsString"] {
             let specs = allow_empty_string_on(accepted).unwrap_or_else(|e| panic!("{accepted} was refused: {e}"));
             assert!(specs[0].args.allow_empty_string, "{accepted} lost the flag");
         }
