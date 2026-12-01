@@ -687,6 +687,19 @@ impl<'ps> Pipeline<'ps> {
         Ok(crate::PsEvents::of_cmdlet(cmdlet.get("Events")?, cmdlet))
     }
 
+    /// Whether a debugger is attached to the runspace this cmdlet runs in
+    /// through `Debug-Runspace`, as PowerShell 7.7 records in the
+    /// runspace's `IsRemoteDebuggerAttached`. `None` before PowerShell 7.7
+    /// and in Windows PowerShell, which do not record it.
+    /// [`crate::PsEvents::on_debug_attach`] is called as one attaches.
+    pub fn debugger_attached(&self) -> PsResult<Option<bool>> {
+        if !crate::engine().at_least(7, 7) {
+            return Ok(None);
+        }
+        let runspace = crate::PsType::from_name("System.Management.Automation.Runspaces.Runspace").call_static("get_DefaultRunspace", &[])?;
+        Ok(Some(<bool as crate::FromPs>::from_ps(&runspace.get("IsRemoteDebuggerAttached")?)?))
+    }
+
     /// The bound value of a parameter property, or `$null`.
     pub fn parameter(&self, name: &str) -> PsResult<PsObject> {
         let n = utf16(name);

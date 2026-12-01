@@ -40,6 +40,20 @@ let rounded = math.call_static("round", &[2.5f64.into_ps()?, "AwayFromZero".into
 
 Where two overloads need as few conversions, the one declared first is called. PowerShell makes the same choice for `[string]::Compare('a', 'A', 'Ordinal')`: the text becomes `$true` for the `bool` overload, declared before the `StringComparison` one, and the call returns 0 in both hosts.
 
+## An API only newer PowerShell has
+
+A module loads in every PowerShell 7 from 7.4, and in Windows PowerShell 5.1 unless its manifest leaves `Desktop` out. A member only a newer release has is called by name like any other, once `pwrs::engine()` says the running PowerShell has it:
+
+```rust
+let pattern = PsType::from_name("System.Management.Automation.WildcardPattern")
+    .new(&["*.log".into_ps()?, "IgnoreCase".into_ps()?])?;
+if pwrs::engine().at_least(7, 7) {
+    ps.write(pattern.call("ToRegex", &[])?)?;   // ToRegex arrived in PowerShell 7.7
+}
+```
+
+`engine()` reads the running PowerShell once per process and works on any thread. Its `version` is PowerShell's, 7.7.0 or 5.1.26100, its `edition` tells PowerShell 7 from Windows PowerShell, and its `dotnet` is the version of the .NET under it. The typed calls PWRS has for a newer release check for themselves: `Pipeline::debugger_attached` and `PsEvents::on_debug_attach` give `None` before 7.7. A cmdlet declared with [`wraps`](How-To-Write-A-Cmdlet.md#wrap-another-command) refuses, naming the release that added its command, in one that lacks it. See the [Pipeline Reference](../reference/Pipeline-Reference.md#pwrsengine-engine-edition-and-version-enginers).
+
 ## Script blocks
 
 ```rust

@@ -41,6 +41,7 @@ The pipeline-thread token, `!Send` and `!Sync`, created by the runtime for one p
 | `as_job` | `(&self) -> PsResult<bool>` | whether the caller gave `-AsJob`, the switch `#[cmdlet(as_job)]` declares; false for a cmdlet without it |
 | `host_ui` | `(&self) -> PsResult<HostUi>` | the cmdlet's `Host.UI`, for prompts and lines read from the person; see [`HostUi`](#hostui-host_uirs) |
 | `events` | `(&self) -> PsResult<PsEvents>` | the engine events of the runspace the cmdlet runs in, the cmdlet's `Events` read through one dynamic member access; any thread raises through it, during the call and after it returns; see [`PsEvents`](#psevents-eventsrs) |
+| `debugger_attached` | `(&self) -> PsResult<Option<bool>>` | whether a debugger is attached to the runspace the cmdlet runs in through `Debug-Runspace`, as PowerShell 7.7 records in the runspace's `IsRemoteDebuggerAttached`; `None` before 7.7 and in Windows PowerShell, which do not record it. `PsEvents::on_debug_attach` is called as one attaches |
 | `runspace_id` | `(&self) -> PsResult<PsGuid>` | the `InstanceId` of the runspace the cmdlet runs in, read from `Runspace.DefaultRunspace` through a static call and a member access, with no vtable entry; the id an `#[on_remove]` taking a [`&Removal`](#removal-and-removalcause-lifecyclers) is given when that runspace's import is removed, so a command records it to release later what that runspace made |
 | `invocation` | `(&self) -> PsResult<PsObject>` | the cmdlet's `MyInvocation`, its `InvocationInfo`, through one dynamic member access with no vtable entry. `PipelinePosition` counts from 1 and `PipelineLength` counts commands, so an expression at the head of a pipeline is input and not counted. Set before `begin`, so any phase reads it. The engine runs begins left to right but drains a command's queued input right after its own begin, so when an upstream begin writes output, a command's `process` can run before a later command has begun |
 | `parameter` | `(&self, name: &str) -> PsResult<PsObject>` | a bound parameter's value from `MyInvocation.BoundParameters`, or `$null` |
@@ -237,6 +238,10 @@ Both convert their values on the calling thread while it has `attach_current_thr
 | `take` | `(&self, source_identifier: &str) -> PsResult<Vec<PsEventRecord>>` | every record waiting under the identifier, oldest first, removed from the queue as `Get-Event` and `Remove-Event` do, with one call of each however many wait; empty when none waits. A phase reading a steady stream takes in a loop and waits only when nothing is queued |
 | `wait` | `(&self, source_identifier: &str, timeout: Option<Duration>) -> PsResult<Option<PsEventRecord>>` | the oldest record, removed, waiting for one when none is queued: `None` when the pipeline stops or `timeout` passes first. The queue's own `PSEventReceived` wakes it, and it looks at the pipeline every 50 ms. Its wait is a .NET wait, as `Wait-Event`'s is, so the calls COM queues for the pipeline thread's single-threaded apartment run during it, and a COM object made on that thread raises its events |
 
+| Method | Signature | Does |
+|---|---|---|
+| `on_debug_attach` | `<F: Fn() + Send + Sync + 'static>(&self, callback: F) -> PsResult<Option<PsSubscription>>` | calls `callback` each time `Debug-Runspace` attaches a debugger to this runspace, which raises the engine event `PowerShell.OnDebugAttach` from PowerShell 7.7 on. It runs at once on the raising thread, `Debug-Runspace`'s own pipeline thread, even while a cmdlet of this runspace is busy in Rust, so it sets a flag or signals the waiting code. A panic in it is written to standard error, since the engine would throw it into `Debug-Runspace`. The subscription takes the event, so the runtime then puts it in the runspace's queue for `Wait-Event` and `Get-Event`, once, and not when something else such as a `Register-EngineEvent -Action` takes it. `Ok(None)` before 7.7 and in Windows PowerShell; dropping the [`PsSubscription`](#psthis-pssubscription-and-the-raises-of-an-object-proxyrs-eventsrs) removes it |
+
 `take` and `wait` run through the cmdlet whose `Pipeline::events` made the `PsEvents`, on its pipeline thread, and refuse with `PwrsNoPhase` for one no phase made. `PsEventSubscription`: `source_identifier(&self) -> &str` and `unsubscribe(self) -> PsResult<()>`. Dropping it unsubscribes, on any thread, and the records already queued stay. `PsEventRecord { source_identifier: String, event_identifier: i32, sender: PsObject, source_args: Vec<PsObject>, source_event_args: PsObject, message_data: PsObject, time_generated: PsDateTime }` is a queued `PSEventArgs` read by property; `source_event_args` is the `e` of a delegate `(object sender, T e)` whose `T` is an `EventArgs`, and `$null` otherwise. See [How To Raise And Handle Object Events](../how-to/How-To-Raise-And-Handle-Object-Events.md).
 
 ## `PsThis`, `PsSubscription` and the raises of an object (`proxy.rs`, `events.rs`)
@@ -256,6 +261,20 @@ For a thread the module starts to own a window, a COM object or anything else th
 | `enter_sta` | `() -> PsResult<StaGuard>` | on Windows, `CoInitializeEx` with `COINIT_APARTMENTTHREADED` on the calling thread, and `CoUninitialize` when the guard drops; elsewhere nothing. A thread already in a single-threaded apartment stays in it; one in the multithreaded apartment is refused with `PwrsApartmentChanged`. The guard is `!Send`, so it stays on the thread that entered |
 | `apartment` | `() -> Option<Apartment>` | the calling thread's apartment, as `CoGetApartmentType` reports it; `None` where there is no COM, which is everywhere but Windows |
 | `Apartment` | enum | `Sta`, `MainSta`, `Mta`, `ImplicitMta` (a thread that never initialized COM in a process where another thread joined the multithreaded apartment), `Neutral`, `NotInitialized` |
+
+## `pwrs::engine`, `Engine`, `Edition` and `Version` (`engine.rs`)
+
+The PowerShell a module runs in, so a module can use an API only some releases have and leave it alone in the others. See [How To Call .NET From Rust](../how-to/How-To-Call-DotNet-From-Rust.md#an-api-only-newer-powershell-has).
+
+| Item | Signature | Does |
+|---|---|---|
+| `engine` | `() -> &'static Engine` | the running PowerShell, read from the runtime the first time it is asked for and kept for the process; any thread, `on_load` and `on_import` included. It panics before the runtime has initialized the module, as every call into the runtime does |
+| `Engine` | `{ version: Version, edition: Edition, dotnet: Version }` | `version` is PowerShell's as `$PSVersionTable.PSVersion` shows it, without a prerelease label: 7.7.0, or 5.1.26100 in Windows PowerShell, whose third part is its build. `dotnet` is the version of the .NET under it: .NET's, such as 11.0.0 under 7.7, or .NET Framework's, such as 4.8.9363 |
+| `Engine::at_least` | `(&self, major: u32, minor: u32) -> bool` | whether PowerShell is at least `major.minor`, such as `at_least(7, 7)` before an API 7.7 added; Windows PowerShell, 5.1, is below every PowerShell 7 |
+| `Edition` | `Core` or `Desktop` | PowerShell 7 and later, or Windows PowerShell 5.1, as `$PSVersionTable.PSEdition` names them |
+| `Version` | `{ major: u32, minor: u32, patch: u32 }`, `Version::new(major, minor, patch)` | `Copy`, ordered as numbers compare, so 7.10.0 comes after 7.9.0; prints as `7.7.0` |
+
+The runtime reads PowerShell's version from the engine's own `PSVersionInfo.PSVersion`, which Windows PowerShell keeps internal, and the wrappers `wraps` declares pick their parameters by the same reading.
 
 ## `PsType` (`dynamic.rs`)
 

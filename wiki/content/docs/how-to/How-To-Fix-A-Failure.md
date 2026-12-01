@@ -144,6 +144,13 @@ and run, since a runtime's table only grows. This was measured with hello
 and memfs, each built against both versions, in Windows PowerShell
 5.1.26100.9711.
 
+A module built against the version after 1.1.0 is refused after one built
+against 1.1.0 in the same way, since its table gains two more entries. A
+module with a provider first writes that each provider's
+`InitializeDefaultDrives` failed. This was measured with hello and memfs
+in Windows PowerShell 5.1.26100.9818, and in the other order, and in pwsh
+7.7.0 in every order, both modules imported and ran.
+
 Rebuild both modules with the same `cargo-pwrs`. PowerShell 7 gives each
 module a load context and a runtime of its own, so there two modules
 built by different versions import side by side. Both editions were

@@ -244,7 +244,9 @@ namespace Pwrs
     /// arguments: for a delegate (object sender, T e) the sender and e, and
     /// for any other delegate, a COM event's included, no sender and every
     /// argument. The callback's error, or its panic, is thrown to the
-    /// raiser.
+    /// raiser. Or to an engine event of a runspace's event manager, whose
+    /// handler gets no sender and the event's PSEventArgs, and whose
+    /// callback's error is written to standard error rather than thrown.
     ///
     /// Removing the handler never waits for a call running on another
     /// thread. The callback's context is released once, after the handler
@@ -271,6 +273,10 @@ namespace Pwrs
         private readonly ComEvent? _com;
         /// <summary>The module's COM handlers, which record this one while it is attached to a COM object.</summary>
         private readonly ComHooks? _hooks;
+        /// <summary>The event manager an engine event's handler is subscribed through.</summary>
+        private readonly PSEventManager? _manager;
+        /// <summary>The engine event's subscriber, which the manager removes.</summary>
+        private readonly PSEventSubscriber? _subscriber;
         private readonly Delegate _handler;
         private readonly bool _senderFirst;
         /// <summary>Calls into the callback running now, on any thread.</summary>
@@ -358,6 +364,79 @@ namespace Pwrs
             }
         }
 
+        /// <summary>
+        /// Subscribes the callback to the engine event
+        /// <paramref name="sourceIdentifier"/> of <paramref name="manager"/>,
+        /// hidden from Get-EventSubscriber as -SupportEvent hides a
+        /// subscriber. The manager calls the handler on the raising thread
+        /// with no sender and the event's PSEventArgs. On success the
+        /// subscription owns the context; on a throw the caller still does.
+        /// </summary>
+        internal Subscription(PSEventManager manager, string sourceIdentifier, IntPtr callback, IntPtr context, IntPtr release)
+        {
+            _name = sourceIdentifier;
+            _senderFirst = true;
+            _manager = manager;
+            PSEventReceivedEventHandler handler = Received;
+            _handler = handler;
+#if NET
+            _callback = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr*, int>)callback;
+            _release = (delegate* unmanaged[Cdecl]<IntPtr, void>)release;
+#else
+            _callback = Marshal.GetDelegateForFunctionPointer<CallbackFn>(callback);
+            _release = Marshal.GetDelegateForFunctionPointer<ReleaseFn>(release);
+#endif
+            _context = context;
+            _subscriber = manager.SubscribeEvent(null, null, sourceIdentifier, null, handler, true, false);
+        }
+
+        /// <summary>An engine event's handler: the callback, then the event put back in the queue.</summary>
+        private void Received(object? sender, PSEventArgs e)
+        {
+            Called(new object?[] { sender, e });
+            Queue(e);
+        }
+
+        /// <summary>The queue's own Add, which is internal: it adds the event and raises PSEventReceived, which wakes Wait-Event.</summary>
+        private static readonly MethodInfo? QueueAdd =
+            typeof(PSEventArgsCollection).GetMethod("Add", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(PSEventArgs) }, null);
+
+        /// <summary>
+        /// Puts an engine event the callback took into the runspace's queue,
+        /// which the manager fills only with events no subscriber takes, so
+        /// Wait-Event and Get-Event receive what they would have without the
+        /// module's subscription. It is queued once however many PWRS
+        /// modules subscribed, and not at all when anything else takes it,
+        /// such as Register-EngineEvent -Action, or forwards it. A failure is
+        /// written to standard error.
+        /// </summary>
+        private void Queue(PSEventArgs e)
+        {
+            try
+            {
+                foreach (PSEventSubscriber subscriber in _manager!.GetEventSubscribers(e.SourceIdentifier))
+                {
+                    bool takes = subscriber.Action != null || subscriber.HandlerDelegate != null;
+                    bool ours = subscriber.HandlerDelegate?.Target?.GetType().FullName == typeof(Subscription).FullName;
+                    if (subscriber.ForwardEvent || (takes && !ours)) return;
+                }
+                PSEventArgsCollection queue = _manager.ReceivedEvents;
+                MethodInfo add = QueueAdd ?? throw new MissingMethodException(typeof(PSEventArgsCollection).FullName, "Add");
+                lock (queue.SyncRoot)
+                {
+                    foreach (PSEventArgs queued in queue)
+                    {
+                        if (ReferenceEquals(queued, e)) return;
+                    }
+                    add.Invoke(queue, new object[] { e });
+                }
+            }
+            catch (Exception failure)
+            {
+                Console.Error.WriteLine($"pwrs: the engine event {_name} could not be put in the runspace's queue for Wait-Event: {failure.Message}");
+            }
+        }
+
         /// <summary>The handler's body: one call into the callback, counted while it runs.</summary>
         private void Called(object?[] args)
         {
@@ -383,7 +462,12 @@ namespace Pwrs
                 object? errObj = Native.TakeErr(err);
                 if (status != Native.Ok)
                 {
-                    throw errObj as Exception ?? new PwrsException(errObj as string ?? $"the Rust callback of the event {_name} failed with status {status}");
+                    Exception failure = errObj as Exception ?? new PwrsException(errObj as string ?? $"the Rust callback of the event {_name} failed with status {status}");
+                    // The engine throws an engine event handler's exception
+                    // into the command that raised the event, such as
+                    // Debug-Runspace, which would end that command.
+                    if (_manager == null) throw failure;
+                    Console.Error.WriteLine($"pwrs: the Rust callback of the engine event {_name} failed: {failure.Message}");
                 }
             }
             finally
@@ -402,7 +486,11 @@ namespace Pwrs
             if (Interlocked.Exchange(ref _removed, 1) != 0) return;
             try
             {
-                if (_com is ComEvent attached)
+                if (_subscriber != null)
+                {
+                    _manager!.UnsubscribeEvent(_subscriber);
+                }
+                else if (_com is ComEvent attached)
                 {
                     try
                     {

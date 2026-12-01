@@ -148,6 +148,8 @@ The output and confirmation entries store an exception the engine raises in them
 |  |  |  | 114 | `job_finish_exception` | any |
 |  |  |  | 115 | `library_folder` | any |
 |  |  |  | 116 | `ordered_table_new` | any |
+|  |  |  | 117 | `engine_info` | any |
+|  |  |  | 118 | `engine_event_subscribe` | any |
 
 `paging` reads the cmdlet's `PagingParameters`, its `First`, `Skip` and `IncludeTotalCount`, which the engine gives only a cmdlet whose `[Cmdlet]` declares `SupportsPaging`; for any other the entry fails with an error naming the cmdlet. `write_total_count(cmdlet, total, accuracy, err)` writes `PagingParameters.NewTotalCount(total, accuracy)` as an output write does, so an exception the engine raises there ends the command as it ends a compiled cmdlet.
 
@@ -183,6 +185,10 @@ Only the first call has an effect; it disposes the token's registration, waiting
 
 The event is queued, or passed to the actions subscribed to it, before the entry returns, so the events one thread raises arrive in the order raised; an action runs later on the runspace's pipeline thread. The entry does not free the handles; the caller does. `Pipeline::events` reads the manager off the cmdlet's `Events` through `dyn_get`. See [How To Raise Engine Events](../how-to/How-To-Raise-Engine-Events.md).
 
+`engine_event_subscribe(manager, source_identifier, callback, context, release, out, err)` (entry 118) subscribes `callback` to the engine event `source_identifier` of `manager`, a `PSEventManager`. It calls `SubscribeEvent` with a `PSEventReceivedEventHandler`, hidden from `Get-EventSubscriber` as `-SupportEvent` hides one. The manager calls the handler on the raising thread, and `callback(context, sender, args, err)` gets a null sender and an `object[]` of the event's `PSEventArgs`. The manager throws a handler's exception into the command that raised the event, so a status other than 0 is written to standard error with the error's message instead. `context` is owned as for `object_event_subscribe`, and `object_event_unsubscribe` removes the subscription.
+
+A handler subscriber takes the event, and the manager queues only an event nothing takes. So after `callback` the handler adds the event to the manager's `ReceivedEvents` through the collection's internal `Add`, which also raises `PSEventReceived` and so wakes `Wait-Event`. It skips an event already queued, and one that a subscriber other than a module runtime's own took or forwarded. A failure there is written to standard error. `PsEvents::on_debug_attach` subscribes through this entry to `PowerShell.OnDebugAttach`, which `Debug-Runspace` raises from PowerShell 7.7 on.
+
 ## Strings read in place
 
 `string_pin(h, out, err)` converts `h` to a string as `string_read` does and pins that string in place: `out` is set to the address of its first UTF-16 unit, its length in units, an element size of 2 and the pin. The units are read, never written, and the pin is released with `array_unpin` before the phase that pinned it returns. `String::from_ps` reads a string of up to 256 units through `string_read` into a buffer of that size, and a longer one through `string_pin`, converting the pinned units to UTF-8 with no copy in between. `PsString::units` pins a string the same way and gives the module the units to read itself, as a `PsStringUnits` view that cannot write and releases the pin when it drops. A string is pinned where it is, so a `PsString` parameter's units are the caller's own string's.
@@ -190,6 +196,12 @@ The event is queued, or passed to the actions subscribed to it, before the entry
 ## Ordered tables
 
 `ordered_table_new(out, err)` (entry 116) makes an empty `Hashtable` that keeps its keys in the order they were added. The PowerShell 7 half makes `System.Management.Automation.OrderedHashtable`; the Windows PowerShell 5.1 half, whose engine has no such type, makes the runtime's `Pwrs.OrderedHashtable`. That class keeps its entries in one `OrderedDictionary`, as PowerShell 7's does, so keys compare by case, a key removed and added again comes last, and `Keys`, `Values`, the enumerator, `CopyTo` and `Clone` follow the order. `PsHashtable::ordered` calls it.
+
+## The engine
+
+`engine_info(out, err)` (entry 117) writes a `PsEngineInfo`: PowerShell's version as `ps_major`, `ps_minor` and `ps_patch`, the `edition`, and the .NET version as `dotnet_major`, `dotnet_minor` and `dotnet_patch`. The edition is 0 for PowerShell 7 and 1 for Windows PowerShell. PowerShell's version is the engine's own `PSVersionInfo.PSVersion`, read by reflection since Windows PowerShell keeps it internal. That is what `$PSVersionTable.PSVersion` shows: 7.7.0, or 5.1.26100 in Windows PowerShell, whose third part is its build. The engine assembly's version is not read, since it leaves out PowerShell 7's patch, 7.6.0.500 in 7.6.10, and is 3.0.0.0 in Windows PowerShell.
+
+The .NET version is `Environment.Version` on .NET, such as 11.0.0. On .NET Framework, where `Environment.Version` is the CLR's 4.0.30319, it is the version `RuntimeInformation.FrameworkDescription` names, such as 4.8.9363. The runtime reads both once per process, and a cmdlet declared with `wraps` picks its parameters by the same PowerShell version. `pwrs::engine` calls the entry.
 
 ## Progress records with every field
 

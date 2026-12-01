@@ -4161,6 +4161,15 @@ pub struct GetRustCommand {}
 
 impl Wrapper for GetRustCommand {}
 
+/// `New-TemporaryDirectory`, which PowerShell 7.7 added: in an older
+/// PowerShell the cmdlet refuses, saying so, and declares none of its
+/// parameters.
+#[cmdlet(verb = "New", noun = "RustTemporaryDirectory", wraps = "New-TemporaryDirectory")]
+#[derive(Default)]
+pub struct NewRustTemporaryDirectory {}
+
+impl Wrapper for NewRustTemporaryDirectory {}
+
 /// `Compress-Archive`, a function of the Microsoft.PowerShell.Archive
 /// module, whose declarations `wrapped.lock.json` records as each host's
 /// module declared them where it was read.
@@ -6183,6 +6192,81 @@ impl Cmdlet for GetHelloLibraryFolder {
     }
 }
 
+/// Writes the PowerShell the module runs in, as `pwrs::engine` reports it:
+/// its version, its edition and the version of the .NET under it.
+///
+/// # Examples
+/// Get-RustEngine
+#[cmdlet(verb = "Get", noun = "RustEngine", output = ["System.Collections.Hashtable"])]
+#[derive(Default)]
+pub struct GetRustEngine {}
+
+impl Cmdlet for GetRustEngine {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        let engine = pwrs::engine();
+        let table = PsHashtable::ordered()?;
+        table.set("Version", engine.version.to_string().into_ps()?)?;
+        table.set("Edition", format!("{:?}", engine.edition).into_ps()?)?;
+        table.set("DotNet", engine.dotnet.to_string().into_ps()?)?;
+        table.set("AtLeast77", engine.at_least(7, 7).into_ps()?)?;
+        ps.write(table)
+    }
+}
+
+/// Waits up to `Milliseconds` for a debugger to attach to this runspace
+/// through `Debug-Runspace`, which PowerShell 7.7 announces. It writes
+/// `subscribed` once it listens, then a table: whether it listened
+/// (`Subscribed`), whether the attach callback ran (`Attached`), and
+/// what `debugger_attached` read before the wait and after it
+/// (`Before`, `During`). Before 7.7 it does not listen and both reads are
+/// `$null`.
+///
+/// # Examples
+/// Wait-RustDebugAttach -Milliseconds 5000
+#[cmdlet(verb = "Wait", noun = "RustDebugAttach", output = ["System.String", "System.Collections.Hashtable"])]
+#[derive(Default)]
+pub struct WaitRustDebugAttach {
+    /// How long to wait for the attach.
+    #[param(position = 0)]
+    pub milliseconds: i32,
+}
+
+impl Cmdlet for WaitRustDebugAttach {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        let attached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = attached.clone();
+        let me = std::thread::current();
+        let subscription = ps.events()?.on_debug_attach(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            me.unpark();
+        })?;
+        let before = ps.debugger_attached()?;
+        let subscribed = subscription.is_some();
+        if subscribed {
+            ps.write("subscribed")?;
+            let waker = std::thread::current();
+            let _stop = ps.on_stop(move || waker.unpark())?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::try_from(self.milliseconds.max(0)).map_err(|e| {
+                PsError::new(ErrorCategory::InvalidArgument, "HelloWaitLength", format!("{} ms: {e}", self.milliseconds))
+            })?);
+            while !attached.load(std::sync::atomic::Ordering::SeqCst) && !ps.stopping() {
+                match deadline.checked_duration_since(std::time::Instant::now()) {
+                    Some(left) if !left.is_zero() => std::thread::park_timeout(left),
+                    _passed => break,
+                }
+            }
+        }
+        let during = ps.debugger_attached()?;
+        drop(subscription);
+        let table = PsHashtable::ordered()?;
+        table.set("Subscribed", subscribed.into_ps()?)?;
+        table.set("Attached", attached.load(std::sync::atomic::Ordering::SeqCst).into_ps()?)?;
+        table.set("Before", before.into_ps()?)?;
+        table.set("During", during.into_ps()?)?;
+        ps.write(table)
+    }
+}
+
 /// Runs a helper executable the module ships and writes each line it
 /// prints. The helper starts from the copy `pwrs::helper_path` stages
 /// for this process, never from the module folder.
@@ -6478,7 +6562,7 @@ pwrs::export_module! {
     name: "Hello",
     cmdlets: [
         GetGreeting, MeasureRustLine, GetPerson, NewCounter, GetNote,
-        InvokeRustBlock, SelectRustFirst, InvokeRustEach, NewRustFile, GetRustChildItem, GetRustProcess, NewRustItem, JoinRustPath, GetRustCommand, CompressRustArchive,
+        InvokeRustBlock, SelectRustFirst, InvokeRustEach, NewRustFile, GetRustChildItem, GetRustProcess, NewRustItem, JoinRustPath, GetRustCommand, NewRustTemporaryDirectory, CompressRustArchive,
         GetRustTableInfo, GetRustTableEntry, NewRustTable, GetRustChecksum, GetRustBytes,
         TestRustBigInt, TestRustDynamic, ResolveRustPath, GetRustTypeName,
         GetRustColor, GetRustReading, GetRustStaticReading, GetRustBlindReading, MeasureRustTotal,
@@ -6494,7 +6578,7 @@ pwrs::export_module! {
         GetRustDecimalRoundTrip, MeasureRustDecimalBlock, GetRustOffset, GetRustLifecycle, SetRustLifecycleFailure, GetRustRunspaceId, GetRustLastRemoval, GetRustComposed, ReadRustHost,
         GetRustErrorInfo, GetRustInk, GetRustSize, GetRustInvocation, NewRustReservation, GetRustCpu, GetRustArmRequirement, TestRustOffThread, MeasureRustTieredSum,
         NewRustSeries, AddRustSeriesStep, ExpandRustSeries, MeasureRustSeries, TestRustSeriesHold, WaitRustSilence, WaitRustStop, MeasureRustPressure,
-        NewRustBallast, SetRustBallast, InvokeHelloHelper, StartHelloHelper, StopHelloHelper, GetHelloNativeFile, GetHelloLibraryFolder, GetRustRoute, MeasureRustInput,
+        NewRustBallast, SetRustBallast, InvokeHelloHelper, StartHelloHelper, StopHelloHelper, GetHelloNativeFile, GetHelloLibraryFolder, GetRustEngine, WaitRustDebugAttach, GetRustRoute, MeasureRustInput,
         SendRustEvent, GetRustApartment, NewRustByteStream, NewRustFailure, SetRustBytes, NewRustWide,
         WatchRustFolder, WatchRustFolderQueue, TestRustComDictionary, GetRustComItem, NewRustComWeakReference, InvokeRustWmiQuery, RegisterRustComEvent, GetRustComEventCount, ReceiveRustTicks, GetRustFractionValue, GetRustCelsius, MeasureRustShape, ConfirmRustThing,
         GetRustPage, TestRustUnpaged, SplitRustEven, GetRustLevel, MeasureRustString, NewRustOrderedTable, StartRustCount, StartRustTally, GetRustSquares, AddRustTotal, AddRustLedgerEntry,

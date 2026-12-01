@@ -77,8 +77,7 @@ namespace Pwrs
                 if (Refusal == null)
                 {
                     Running();
-                    Version engine = typeof(PSObject).Assembly.GetName().Version ?? new Version(0, 0);
-                    Declare(engine.Major, engine.Minor, RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
+                    Declare(Engine.PowerShell.Major, Engine.PowerShell.Minor, RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
                     if (ForwardsDynamic) DeclareForwarded(parameters);
                 }
             }
@@ -92,6 +91,20 @@ namespace Pwrs
         /// <summary>Whether the engine's version is at least <paramref name="major"/>.<paramref name="minor"/>.</summary>
         protected static bool AtLeast(int engineMajor, int engineMinor, int major, int minor) =>
             engineMajor > major || (engineMajor == major && engineMinor >= minor);
+
+        /// <summary>Whether this PowerShell runs on Windows.</summary>
+        protected static bool PwrsOnWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
+        /// <summary>
+        /// Why <paramref name="cmdlet"/>, which wraps <paramref name="command"/>,
+        /// does not run in a PowerShell older than
+        /// <paramref name="major"/>.<paramref name="minor"/>, the first release
+        /// that has the command here; null from that release on.
+        /// </summary>
+        protected static string? PwrsRefusalBefore(int major, int minor, string cmdlet, string command) =>
+            Engine.AtLeast(major, minor)
+                ? null
+                : $"{cmdlet} wraps {command}, which PowerShell {Engine.PowerShell.Major}.{Engine.PowerShell.Minor} does not have; PowerShell {major}.{minor} added it";
 
         /// <summary>The type a runtime name names, or null where the engine has none.</summary>
         protected static Type? TypeNamed(string name) => Type.GetType(name, throwOnError: false);

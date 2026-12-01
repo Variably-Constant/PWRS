@@ -245,6 +245,23 @@ namespace Pwrs
     }
 
     /// <summary>
+    /// The PowerShell a module runs in; mirrors pwrs_sys::PsEngineInfo.
+    /// <see cref="Edition"/> is 0 for PowerShell 7 and 1 for Windows
+    /// PowerShell.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PsEngineInfo
+    {
+        public uint PsMajor;
+        public uint PsMinor;
+        public uint PsPatch;
+        public uint Edition;
+        public uint DotNetMajor;
+        public uint DotNetMinor;
+        public uint DotNetPatch;
+    }
+
+    /// <summary>
     /// Exception with an error record raised by Rust; its
     /// InnerException has the error's details when it has any. Its
     /// ErrorRecord is the record PowerShell reports for it. One made from

@@ -29,7 +29,7 @@ namespace Pwrs
     {
         /// Function-pointer slots, matching the native HostVTable field
         /// count exactly so the size header equals size_of::&lt;HostVTable&gt;().
-        public const int SlotCount = 117;
+        public const int SlotCount = 119;
 
 #if !NET
         private static readonly Delegate[] Roots = new Delegate[SlotCount];
@@ -198,6 +198,8 @@ namespace Pwrs
             Set((IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr*, int>)&Entries.JobFinishException);
             Set((IntPtr)(delegate* unmanaged[Cdecl]<PsStr16, ushort*, nuint, nuint*, IntPtr*, int>)&Entries.LibraryFolder);
             Set((IntPtr)(delegate* unmanaged[Cdecl]<IntPtr*, IntPtr*, int>)&Entries.OrderedTableNew);
+            Set((IntPtr)(delegate* unmanaged[Cdecl]<PsEngineInfo*, IntPtr*, int>)&Entries.EngineInfo);
+            Set((IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, PsStr16, IntPtr, IntPtr, IntPtr, IntPtr*, IntPtr*, int>)&Entries.EngineEventSubscribe);
 #else
             Set(Root(new FreeHandleFn(Entries.FreeHandle)));
             Set(Root(new CloneHandleFn(Entries.CloneHandle)));
@@ -323,6 +325,8 @@ namespace Pwrs
             _libraryFolderSlot = slot;
             Set(Root(new HelperPathFn(Entries.LibraryFolder)));
             Set(Root(new OrderedTableNewFn(Entries.OrderedTableNew)));
+            Set(Root(new EngineInfoFn(Entries.EngineInfo)));
+            Set(Root(new EngineEventSubscribeFn(Entries.EngineEventSubscribe)));
 #endif
             return table;
         }
@@ -381,6 +385,8 @@ namespace Pwrs
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int StreamEnabledFn(IntPtr c, uint kind, byte* enabled, IntPtr* err);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadOnlyTableNewFn(IntPtr source, IntPtr* @out, IntPtr* err);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int OrderedTableNewFn(IntPtr* @out, IntPtr* err);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EngineInfoFn(PsEngineInfo* @out, IntPtr* err);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EngineEventSubscribeFn(IntPtr manager, PsStr16 sourceIdentifier, IntPtr callback, IntPtr context, IntPtr release, IntPtr* @out, IntPtr* err);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr I8NewFn(sbyte v);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr I16NewFn(short v);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr I32NewFn(int v);
@@ -1353,9 +1359,16 @@ namespace Pwrs
                 try
                 {
                     wrapping = Wrapping(cmd);
-                    wrapping.CheckRefusal();
                 }
                 catch (Exception e) { return Fail(e, err); }
+                // A refusal ends the command as a compiled cmdlet's
+                // terminating error does, so no later phase steps a command
+                // that was never begun.
+                try
+                {
+                    wrapping.CheckRefusal();
+                }
+                catch (Exception e) { return FailThrough(cmd, e, err); }
                 try
                 {
                     var splat = new Hashtable(StringComparer.OrdinalIgnoreCase);
@@ -2871,6 +2884,59 @@ namespace Pwrs
 #else
                     *@out = Alloc(new OrderedHashtable());
 #endif
+                    return Native.Ok;
+                }
+                catch (Exception e) { return Fail(e, err); }
+            }
+
+            // ---- the engine ----
+
+            /// <summary>
+            /// engine_info: the running PowerShell's version and edition and
+            /// the version of the .NET under it, as <see cref="Engine"/> read
+            /// them.
+            /// </summary>
+#if NET
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+#endif
+            internal static int EngineInfo(PsEngineInfo* @out, IntPtr* err)
+            {
+                try
+                {
+                    var (psMajor, psMinor, psPatch) = Engine.Parts(Engine.PowerShell);
+                    var (netMajor, netMinor, netPatch) = Engine.Parts(Engine.DotNet);
+                    *@out = new PsEngineInfo
+                    {
+                        PsMajor = psMajor,
+                        PsMinor = psMinor,
+                        PsPatch = psPatch,
+                        Edition = Engine.Desktop ? 1u : 0u,
+                        DotNetMajor = netMajor,
+                        DotNetMinor = netMinor,
+                        DotNetPatch = netPatch,
+                    };
+                    return Native.Ok;
+                }
+                catch (Exception e) { return Fail(e, err); }
+            }
+
+            /// <summary>
+            /// engine_event_subscribe: subscribes the native callback to the
+            /// engine event <paramref name="sourceIdentifier"/> of
+            /// <paramref name="manager"/>, a PSEventManager, and returns the
+            /// subscription, which object_event_unsubscribe removes. On
+            /// success the subscription owns <paramref name="context"/>; on
+            /// failure the caller still owns it.
+            /// </summary>
+#if NET
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+#endif
+            internal static int EngineEventSubscribe(IntPtr manager, PsStr16 sourceIdentifier, IntPtr callback, IntPtr context, IntPtr release, IntPtr* @out, IntPtr* err)
+            {
+                try
+                {
+                    if (!(Base(manager) is PSEventManager events)) throw new ArgumentException("pwrs: engine_event_subscribe was given something other than an event manager");
+                    *@out = Alloc(new Subscription(events, sourceIdentifier.ToString(), callback, context, release));
                     return Native.Ok;
                 }
                 catch (Exception e) { return Fail(e, err); }

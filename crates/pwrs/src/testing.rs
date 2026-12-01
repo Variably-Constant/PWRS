@@ -1122,6 +1122,41 @@ unsafe extern "C" fn ordered_table_new(out: *mut PsHandle, _err: *mut PsHandle) 
     PS_OK
 }
 
+/// The PowerShell the fake host reports it is: PowerShell 7.7.0 on .NET
+/// 11.0.0.
+pub const FAKE_ENGINE: crate::Engine = crate::Engine { version: crate::Version::new(7, 7, 0), edition: crate::Edition::Core, dotnet: crate::Version::new(11, 0, 0) };
+
+/// Reports [`FAKE_ENGINE`].
+unsafe extern "C" fn engine_info(out: *mut PsEngineInfo, _err: *mut PsHandle) -> PsStatus {
+    let e = FAKE_ENGINE;
+    unsafe {
+        *out = PsEngineInfo {
+            ps_major: e.version.major,
+            ps_minor: e.version.minor,
+            ps_patch: e.version.patch,
+            edition: PS_EDITION_CORE,
+            dotnet_major: e.dotnet.major,
+            dotnet_minor: e.dotnet.minor,
+            dotnet_patch: e.dotnet.patch,
+        }
+    };
+    PS_OK
+}
+
+/// The fake host raises no engine events of its own, so every
+/// subscription to one is refused.
+unsafe extern "C" fn engine_event_subscribe(
+    _manager: PsHandle,
+    _source_identifier: PsStr16,
+    _callback: pwrs_sys::PsEventCallback,
+    _context: *mut c_void,
+    _release: unsafe extern "C" fn(*mut c_void),
+    _out: *mut PsHandle,
+    err: *mut PsHandle,
+) -> PsStatus {
+    fail(err, "the fake host has no engine events to subscribe to")
+}
+
 /// Copies a byte buffer into an array of its bytes and frees the
 /// buffer through the callback at once, the way .NET Framework does.
 unsafe extern "C" fn memory_view_new(tag: u32, ptr: *mut c_void, len: usize, drop_fn: unsafe extern "C" fn(*mut c_void), out: *mut PsHandle, err: *mut PsHandle) -> PsStatus {
@@ -1926,6 +1961,8 @@ static FAKE: HostVTable = HostVTable {
     job_finish_exception,
     library_folder,
     ordered_table_new,
+    engine_info,
+    engine_event_subscribe,
 };
 
 static INSTALL: Once = Once::new();

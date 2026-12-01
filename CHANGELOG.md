@@ -33,9 +33,26 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 
 ### PowerShell
 
+#### Breaking
+
+- In Windows PowerShell 5.1, a module built against this version fails to import after a module built against 1.1.0, with `pwrs_module_init failed with status 4 (runtime ABI 1)`. Windows PowerShell has one PWRS runtime per process, the first module's, and 1.1.0's host table is shorter than this version's. A module with a provider first writes that each provider's `InitializeDefaultDrives` failed. The module imported first goes on working. In the other order both modules import and run, and PowerShell 7 imports them in either order.
+
+#### Added
+
+- A cmdlet that wraps a command the oldest PowerShell releases lack, such as `New-TemporaryDirectory`, which 7.7 added, runs from the first release that has it on each platform. In an older one it declares none of the command's parameters and refuses, naming the command and the release that added it.
+- hello's `Get-RustEngine` writes what `pwrs::engine` reports, and `Wait-RustDebugAttach` waits for `Debug-Runspace` to attach to its runspace. hello's `New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`.
+
 #### Fixed
 
+- A wrapping cmdlet that does not run its command in the running PowerShell ends with its reason as a terminating error. It wrote the reason as an error, then failed with "pwrs: the wrapped command was not begun".
 - On Linux and macOS, a module whose native library cannot load names the file the library needs that the system lacks under PowerShell 7.7 too. PowerShell 7.7's .NET 11 leaves the loader's reason out of its text, so the runtime reads it from `dlerror` and adds it on a line after .NET's text.
+
+### Rust
+
+#### Added
+
+- `pwrs::engine()` reports the PowerShell a module runs in, so a module can use an API only some releases have. Its `version` is PowerShell's, such as 7.7.0, or 5.1.26100 in Windows PowerShell, and its `edition` is `Core` or `Desktop`. Its `dotnet` is the version of the .NET under it. `at_least(7, 7)` compares the major and minor version.
+- `PsEvents::on_debug_attach` calls a callback each time `Debug-Runspace` attaches a debugger to the runspace, which PowerShell 7.7 announces, on the raising thread. `Pipeline::debugger_attached` reads the runspace's `IsRemoteDebuggerAttached`. Both give `None` before 7.7. The runtime puts the event in the runspace's queue after the callback, so a script's `Wait-Event` still receives it.
 
 ### cargo pwrs
 
@@ -44,6 +61,13 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 - `cargo pwrs test --cpu-tiers x86-64` runs under PowerShell 7.7, whose .NET 11 starts only on an `x86-64-v2` CPU and keeps SSE3 through SSE4.2 and POPCNT under every `DOTNET_Enable*` switch. The run holds the module's Rust and `Pwrs.Cpu` at `x86-64`, leaves .NET's own vectors at `x86-64-v2`, and prints a line saying so before pwsh's run. An extension the JIT still reports that its .NET can turn off stops the run.
 - `cargo pwrs test` run from a pwsh installed outside the MSI's and the Store's folders, such as from Microsoft's zip, starts Windows PowerShell without that pwsh's modules on its `PSModulePath`. Windows PowerShell then loads its own `Microsoft.PowerShell.Security` and `Compress-Archive`, rather than failing to load pwsh's and leaving module auto-loading broken.
 - A command a cmdlet wraps is read from PowerShell 7.4.22, 7.5.13, 7.6.10 and 7.7.0, so in PowerShell 7.7 a wrapper declares the parameters 7.7 added to the command, such as `Join-Path`'s `-Extension`.
+
+### C ABI
+
+#### Breaking
+
+- The host table gains `engine_info` and `engine_event_subscribe` as entries 117 and 118, appended after `ordered_table_new`; the ABI version stays 1. A module built with this version refuses a shorter table, so it needs the runtime this version's cargo-pwrs embeds. `engine_info(out, err)` writes a `PsEngineInfo`: PowerShell's version and edition, and the version of the .NET under it.
+- `engine_event_subscribe(manager, source_identifier, callback, context, release, out, err)` subscribes a callback to an engine event, called on the raising thread. An error it reports is written to standard error, since the engine throws a handler's exception into the command that raised the event. The runtime then queues the event for `Wait-Event`, unless something else took it.
 
 ## 1.1.0
 

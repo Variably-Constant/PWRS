@@ -80,6 +80,28 @@ No pipeline is left to take an error then, so such a thread reports a failed rai
 
 A raise after the runspace was closed does not fail. In both hosts, a thread that raised after its runspace had been closed and disposed had its event added to that runspace's queue, which nothing reads, and the raise returned no error.
 
+## When a debugger attaches
+
+From PowerShell 7.7, `Debug-Runspace` raises the engine event `PowerShell.OnDebugAttach` as it attaches a debugger to a runspace, and the runspace's `IsRemoteDebuggerAttached` is true until the debugger leaves. `events.on_debug_attach(callback)` calls `callback` at each attach, and `ps.debugger_attached()` reads the flag. A cmdlet that waits for a debugger before it goes on:
+
+```rust
+let attached = Arc::new(AtomicBool::new(false));
+let (seen, me) = (attached.clone(), std::thread::current());
+let _subscription = ps.events()?.on_debug_attach(move || {
+    seen.store(true, Ordering::SeqCst);
+    me.unpark();
+})?;
+while !attached.load(Ordering::SeqCst) && !ps.stopping() {
+    std::thread::park_timeout(Duration::from_millis(100));
+}
+```
+
+The callback runs at once on the thread that raises the event, which is `Debug-Runspace`'s own pipeline thread, not this runspace's. In pwsh 7.7.0 the handler ran on the debugger's thread while the attached runspace's pipeline thread waited, so the callback reaches its cmdlet even while that cmdlet is busy in Rust. It cannot use the attached runspace's pipeline thread, so it sets a flag or signals the code that waits. PowerShell throws a handler's failure into `Debug-Runspace`, so a panic in the callback is written to standard error instead.
+
+A subscription takes the event, as an `-Action` does, and PowerShell queues only an event nothing takes. In pwsh 7.7.0, a script's `Wait-Event -SourceIdentifier PowerShell.OnDebugAttach` got nothing while a handler was subscribed. So after the callback the runtime puts the event in the runspace's queue itself, once however many modules subscribed. It leaves it out when anything else takes it, such as a `Register-EngineEvent -Action`, as PowerShell would.
+
+Before 7.7 and in Windows PowerShell no attach raises the event, so `on_debug_attach` subscribes nothing and gives `Ok(None)`, and `debugger_attached` gives `None`. The hello example's `Wait-RustDebugAttach` does this. `Engine.Tests.ps1` attaches `Debug-Runspace` to it from a second runspace in every host, and counts what `Get-Event` finds after it, with and without an `-Action` beside it.
+
 ## Apartments
 
 On Windows the pipeline thread is STA unless the host was started with `-MTA`, in pwsh 7.6.6 and Windows PowerShell 5.1. `Events.Tests.ps1` raises in a child host started with `-MTA` on Windows and with its default elsewhere, and `Wait-Event` receives the event in each. On Linux, pwsh reports the thread's apartment as `Unknown` and refuses `-MTA` with exit code 64.

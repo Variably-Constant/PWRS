@@ -517,6 +517,10 @@ pub struct Plan {
     pub properties: Vec<Parameter>,
     /// The parameters any reading declares otherwise, by reading.
     pub variants: Vec<Variant>,
+    /// For each platform whose oldest release read lacks the command, the
+    /// first release that has it there: below it the cmdlet refuses, with
+    /// the reason, and declares no copied parameter.
+    pub since: Vec<(Platform, (u32, u32))>,
 }
 
 /// The parameters one reading declares at bind time.
@@ -670,6 +674,15 @@ pub fn plan(command: &str, readings: &[Reading<'_>], warnings: &mut BTreeSet<Str
     let Some(newest) = readings.iter().rev().find(|r| r.platform == Platform::Windows).or_else(|| readings.last()) else {
         return Err(Error::msg(format!("{command} is declared by none of the PowerShell releases read")));
     };
+    let oldest_read = release_of(pwrs_build::toolchain::PWSH_RELEASES[0])?;
+    let mut since = Vec::new();
+    for platform in [Platform::Windows, Platform::Unix] {
+        if let Some(first) = readings.iter().filter(|r| r.platform == platform).map(|r| r.release).min()
+            && first > oldest_read
+        {
+            since.push((platform, first));
+        }
+    }
     let mut per_reading: Vec<(&Reading<'_>, Vec<Parameter>)> = Vec::new();
     for r in readings {
         let params: Vec<Parameter> = r.declared.parameters.iter().map(|p| with_kept(p, kept(command, p, r.version, warnings))).collect();
@@ -690,7 +703,9 @@ pub fn plan(command: &str, readings: &[Reading<'_>], warnings: &mut BTreeSet<Str
         let everywhere = decls.len() == per_reading.len();
         let alike = decls.windows(2).all(|w| parameter_key(w[0]) == parameter_key(w[1]));
         let first = decls[0];
-        if everywhere && alike && static_type(&first.ty) && first.attributes.iter().all(static_attribute) {
+        // A cmdlet that refuses in an older release declares nothing there,
+        // so none of its parameters can be a property.
+        if since.is_empty() && everywhere && alike && static_type(&first.ty) && first.attributes.iter().all(static_attribute) {
             properties.push(first.clone());
         } else {
             versioned.push(name.to_ascii_lowercase());
@@ -717,6 +732,7 @@ pub fn plan(command: &str, readings: &[Reading<'_>], warnings: &mut BTreeSet<Str
         forwards_dynamic: readings.iter().any(|r| r.declared.dynamic),
         properties,
         variants,
+        since,
     })
 }
 
@@ -746,6 +762,7 @@ pub fn plan_single(command: &str, declared: &Declared, warnings: &mut BTreeSet<S
         forwards_dynamic: declared.dynamic,
         properties,
         variants,
+        since: Vec::new(),
     })
 }
 
@@ -795,6 +812,8 @@ const BASE_MEMBERS: &[&str] = &[
     "WrappedName",
     "ForwardsDynamic",
     "Refusal",
+    "PwrsOnWindows",
+    "PwrsRefusalBefore",
 ];
 
 /// A value as a C# attribute argument.
@@ -1000,6 +1019,9 @@ pub fn emit(shells: &Shells, verb: &str, noun: &str) -> Emitted {
     m.push_str("        protected override void Declare(int major, int minor, bool windows)\n        {\n");
     m.push_str(&cs_declare(&shells.core));
     m.push_str("        }\n");
+    if let Some(refusal) = cs_refusal_before(&shells.core, &format!("{verb}-{noun}"), &shells.command) {
+        m.push_str(&format!("\n        protected override string? Refusal => {refusal};\n"));
+    }
     m.push_str("#else\n");
     match &shells.desktop {
         Desktop::Plan(plan) => {
@@ -1021,6 +1043,23 @@ pub fn emit(shells: &Shells, verb: &str, noun: &str) -> Emitted {
     }
     m.push_str("#endif\n\n");
     Emitted { class_attributes, members: m }
+}
+
+/// The C# of a PowerShell 7 shell's refusal in a release older than the
+/// first that has the command on the running platform, or `None` when
+/// every release read has it on every platform that has it at all.
+fn cs_refusal_before(plan: &Plan, cmdlet: &str, command: &str) -> Option<String> {
+    if plan.since.is_empty() {
+        return None;
+    }
+    let on = |platform: Platform| match plan.since.iter().find(|(p, _)| *p == platform) {
+        Some((_, (major, minor))) => {
+            format!("PwrsRefusalBefore({major}, {minor}, {}, {})", crate::generate::cs_str(cmdlet), crate::generate::cs_str(command))
+        }
+        None => "null".to_string(),
+    };
+    let (windows, unix) = (on(Platform::Windows), on(Platform::Unix));
+    Some(if windows == unix { windows } else { format!("PwrsOnWindows ? {windows} : {unix}") })
 }
 
 /// The named arguments of a declaration's `[Cmdlet]` the wrapper can
@@ -1218,5 +1257,44 @@ mod tests {
         let newest = e.members.find("AtLeast(major, minor, 7, 6)").expect("the 7.6 test");
         let oldest = e.members.find("Add(@\"ChildPath\", typeof(string),").expect("the 7.4 block");
         assert!(newest < oldest);
+        // The oldest release read has the command, so no release refuses it.
+        assert!(!e.members.contains("PwrsRefusalBefore"), "{}", e.members);
+    }
+
+    #[test]
+    fn a_command_the_oldest_releases_lack_is_refused_below_the_first_that_has_it_on_each_platform() {
+        let declared = join_path(("System.String", "string"), false);
+        let both = [
+            Reading { release: (7, 7), version: "7.7.0", platform: Platform::Windows, declared: &declared },
+            Reading { release: (7, 7), version: "7.7.0", platform: Platform::Unix, declared: &declared },
+        ];
+        let core = plan("New-TemporaryDirectory", &both, &mut BTreeSet::new()).expect("a plan");
+        assert_eq!(core.since, [(Platform::Windows, (7, 7)), (Platform::Unix, (7, 7))]);
+        // Nothing is a property, so a release that refuses declares nothing.
+        assert!(core.properties.is_empty(), "{:?}", core.properties);
+        let shells = Shells { command: "New-TemporaryDirectory".to_string(), core, desktop: Desktop::Refused("no copy here".to_string()) };
+        let e = emit(&shells, "New", "RustTemporaryDirectory");
+        let core_half = &e.members[..e.members.find("#else").expect("the Windows PowerShell half")];
+        assert!(
+            core_half.contains("protected override string? Refusal => PwrsRefusalBefore(7, 7, @\"New-RustTemporaryDirectory\", @\"New-TemporaryDirectory\");"),
+            "{}",
+            e.members
+        );
+
+        let apart = [
+            Reading { release: (7, 5), version: "7.5.13", platform: Platform::Windows, declared: &declared },
+            Reading { release: (7, 7), version: "7.7.0", platform: Platform::Windows, declared: &declared },
+            Reading { release: (7, 7), version: "7.7.0", platform: Platform::Unix, declared: &declared },
+        ];
+        let core = plan("New-Thing", &apart, &mut BTreeSet::new()).expect("a plan");
+        let shells = Shells { command: "New-Thing".to_string(), core, desktop: Desktop::Refused("no copy here".to_string()) };
+        let e = emit(&shells, "New", "RustThing");
+        assert!(
+            e.members.contains(
+                "protected override string? Refusal => PwrsOnWindows ? PwrsRefusalBefore(7, 5, @\"New-RustThing\", @\"New-Thing\") : PwrsRefusalBefore(7, 7, @\"New-RustThing\", @\"New-Thing\");"
+            ),
+            "{}",
+            e.members
+        );
     }
 }
