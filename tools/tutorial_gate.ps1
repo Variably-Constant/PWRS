@@ -65,7 +65,7 @@
 # -Capture also takes a page's pictures, on Windows, once its text checks
 # out: for each host with a picture to take, one console session on
 # monitor <n> (tools/console_capture.ps1), in an empty -CaptureFolder
-# (C:\Temp\pwrs-tutorial\file-facts, where the tutorial's chapter 1
+# (C:\Projects\file-facts, where the tutorial's chapter 1
 # builds the module, unless named) with the page's module imported, runs
 # every example in order as typed at the prompt. An example with a
 # picture is typed on a cleared screen and captured from its prompt down
@@ -88,7 +88,7 @@ param(
     [int] $Monitor = 0,
     [switch] $Probe,
     # The folder the console sessions run in, which their prompt shows;
-    # C:\Temp\pwrs-tutorial\file-facts when not given.
+    # C:\Projects\file-facts when not given.
     [string] $CaptureFolder = '',
     # The pictures -Capture takes, by name without .png; every picture of
     # each page when none is named.
@@ -426,7 +426,7 @@ function Get-TypedText([string] $Code) {
 # folder this gate made for an earlier session, which has a hidden
 # .pwrs-capture, is removed; any other stops the run.
 function Initialize-CaptureFolder {
-    $folder = if ($CaptureFolder) { $CaptureFolder } else { Join-Path $env:SystemDrive 'Temp\pwrs-tutorial\file-facts' }
+    $folder = if ($CaptureFolder) { $CaptureFolder } else { Join-Path $env:SystemDrive 'Projects\file-facts' }
     if (Test-Path -LiteralPath $folder) {
         if (-not (Test-Path -LiteralPath (Join-Path $folder '.pwrs-capture'))) { throw "$folder was not made by this gate; move it elsewhere to take pictures" }
         Remove-Item -LiteralPath $folder -Recurse -Force
