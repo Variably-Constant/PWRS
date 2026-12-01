@@ -22,7 +22,7 @@ edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/Variably-Constant/PWRS"
-homepage = "https://variably-constant.github.io/PWRS/"
+homepage = "https://wiki.variablyconstant.com/pwrs/"
 
 # Modules ship from this profile: whole-program LTO so the write and
 # conversion wrappers inline into the cmdlet body across the crate

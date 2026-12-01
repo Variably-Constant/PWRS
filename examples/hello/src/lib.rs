@@ -3368,7 +3368,7 @@ impl Cmdlet for ConfirmRustThing {
     verb = "Get",
     noun = "RustPage",
     supports_paging,
-    help_uri = "https://variably-constant.github.io/PWRS/",
+    help_uri = "https://wiki.variablyconstant.com/pwrs/",
     remoting_capability = "None",
     output = ["System.Int64"]
 )]

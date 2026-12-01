@@ -107,7 +107,7 @@ Describe 'a cmdlet declaring supports_paging' {
 
 Describe 'the help address and remoting capability a cmdlet declares' {
     It 'gives Get-Help -Online the help_uri' {
-        (Get-Command Get-RustPage).HelpUri | Should -Be 'https://variably-constant.github.io/PWRS/'
+        (Get-Command Get-RustPage).HelpUri | Should -Be 'https://wiki.variablyconstant.com/pwrs/'
     }
 
     It 'reports the remoting capability declared, and PowerShell for a cmdlet declaring none' {
