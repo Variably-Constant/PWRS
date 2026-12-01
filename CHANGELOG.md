@@ -40,6 +40,7 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 #### Added
 
 - A cmdlet that wraps a command the oldest PowerShell releases lack, such as `New-TemporaryDirectory`, which 7.7 added, runs from the first release that has it on each platform. In an older one it declares none of the command's parameters and refuses, naming the command and the release that added it.
+- A module's feedback providers are registered with PowerShell's subsystem manager when the module first loads in the process, and removed when it unloads. PowerShell 7.6 and later show their suggestions after a failed command line, and 7.4 and 7.5 do once `PSFeedbackProvider` is enabled. Windows PowerShell has none. hello's `suggest_greeting` answers a failed command line about greetings.
 - hello's `Get-RustEngine` writes what `pwrs::engine` reports, and `Wait-RustDebugAttach` waits for `Debug-Runspace` to attach to its runspace. hello's `New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`.
 
 #### Fixed
@@ -51,6 +52,7 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 
 #### Added
 
+- `#[feedback(name = "...", trigger = "error", description = "...")]` on a `fn(&FeedbackContext) -> PsResult<Option<Feedback>>`, listed under `feedback` in `export_module!`, makes a feedback provider. The context holds the command line, the location, what ended it and the error's id, category, message and exception type. The `Feedback` is a header, actions, an optional footer and a layout. See [How To Add A Feedback Provider](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-A-Feedback-Provider/).
 - `pwrs::engine()` reports the PowerShell a module runs in, so a module can use an API only some releases have. Its `version` is PowerShell's, such as 7.7.0, or 5.1.26100 in Windows PowerShell, and its `edition` is `Core` or `Desktop`. Its `dotnet` is the version of the .NET under it. `at_least(7, 7)` compares the major and minor version.
 - `PsEvents::on_debug_attach` calls a callback each time `Debug-Runspace` attaches a debugger to the runspace, which PowerShell 7.7 announces, on the raising thread. `Pipeline::debugger_attached` reads the runspace's `IsRemoteDebuggerAttached`. Both give `None` before 7.7. The runtime puts the event in the runspace's queue after the callback, so a script's `Wait-Event` still receives it.
 
@@ -68,6 +70,10 @@ changes are listed as Breaking, Added, Changed, Removed and Fixed.
 
 - The host table gains `engine_info` and `engine_event_subscribe` as entries 117 and 118, appended after `ordered_table_new`; the ABI version stays 1. A module built with this version refuses a shorter table, so it needs the runtime this version's cargo-pwrs embeds. `engine_info(out, err)` writes a `PsEngineInfo`: PowerShell's version and edition, and the version of the .NET under it.
 - `engine_event_subscribe(manager, source_identifier, callback, context, release, out, err)` subscribes a callback to an engine event, called on the raising thread. An error it reports is written to standard error, since the engine throws a handler's exception into the command that raised the event. The runtime then queues the event for `Wait-Event`, unless something else took it.
+
+#### Added
+
+- The native export `pwrs_feedback_invoke(feedback_id, context, out, err)` runs a `#[feedback]` provider over a `PsFeedbackContext`, and writes an `object[]` of the header, the actions, the footer and the layout, or null. The runtime binds it optionally, so a library built before it existed still loads.
 
 ## 1.1.0
 

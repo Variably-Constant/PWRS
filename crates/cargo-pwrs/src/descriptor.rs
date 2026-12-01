@@ -25,10 +25,13 @@ pub struct Module {
     #[serde(default)]
     pub transforms: Vec<Transform>,
     #[serde(default)]
+    pub feedback: Vec<FeedbackProvider>,
+    #[serde(default)]
     pub providers: Vec<Provider>,
     /// Whether the module declared an import hook. The shell has its
     /// lifecycle class, and the module script its removal block, only
-    /// when the module declared at least one of the four hooks.
+    /// when the module declared at least one of the four hooks or a
+    /// feedback provider.
     #[serde(default)]
     pub on_import: bool,
     /// Whether the module declared a removal hook.
@@ -43,10 +46,22 @@ pub struct Module {
 }
 
 impl Module {
-    /// Whether the module declared any lifecycle hook.
+    /// Whether the module declared any lifecycle hook, or a feedback
+    /// provider, which is registered as the module loads and removed as it
+    /// unloads.
     pub fn has_hooks(&self) -> bool {
-        self.on_import || self.on_remove || self.on_load || self.on_unload
+        self.on_import || self.on_remove || self.on_load || self.on_unload || !self.feedback.is_empty()
     }
+}
+
+/// One `#[feedback]` provider: the id the generated provider passes back,
+/// what PowerShell shows of it, and its `FeedbackTrigger` flags.
+#[derive(Debug, Deserialize)]
+pub struct FeedbackProvider {
+    pub id: u32,
+    pub name: String,
+    pub description: String,
+    pub trigger: u32,
 }
 
 #[derive(Debug, Deserialize)]

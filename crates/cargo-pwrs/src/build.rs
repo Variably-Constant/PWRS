@@ -26,6 +26,7 @@ const RUNTIME_SOURCES: &[(&str, &str)] = &[
     ("ProxyBase.cs", include_str!("../dotnet/Pwrs.Runtime/ProxyBase.cs")),
     ("StaticCall.cs", include_str!("../dotnet/Pwrs.Runtime/StaticCall.cs")),
     ("CompleterBase.cs", include_str!("../dotnet/Pwrs.Runtime/CompleterBase.cs")),
+    ("FeedbackBase.cs", include_str!("../dotnet/Pwrs.Runtime/FeedbackBase.cs")),
     ("TransformBase.cs", include_str!("../dotnet/Pwrs.Runtime/TransformBase.cs")),
     ("ValidateScriptText.cs", include_str!("../dotnet/Pwrs.Runtime/ValidateScriptText.cs")),
     ("ValidateWith.cs", include_str!("../dotnet/Pwrs.Runtime/ValidateWith.cs")),

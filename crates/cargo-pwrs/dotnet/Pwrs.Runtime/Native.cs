@@ -245,6 +245,23 @@ namespace Pwrs
     }
 
     /// <summary>
+    /// What a feedback provider is asked about; mirrors
+    /// pwrs_sys::PsFeedbackContext. The strings are borrowed for the call.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PsFeedbackContext
+    {
+        public uint Trigger;
+        public PsStr16 CommandLine;
+        public PsStr16 Location;
+        public byte HasError;
+        public PsStr16 ErrorId;
+        public uint ErrorCategory;
+        public PsStr16 ErrorMessage;
+        public PsStr16 ErrorType;
+    }
+
+    /// <summary>
     /// The PowerShell a module runs in; mirrors pwrs_sys::PsEngineInfo.
     /// <see cref="Edition"/> is 0 for PowerShell 7 and 1 for Windows
     /// PowerShell.

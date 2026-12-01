@@ -54,6 +54,74 @@ pub fn expand_transform(attr: TokenStream, input: ItemFn) -> Result<TokenStream>
     })
 }
 
+/// `#[feedback(name = "Hints", trigger = "error", description = "...")]`
+/// turns the annotated function into a unit struct implementing
+/// `FeedbackFn`, its trigger names made PowerShell's `FeedbackTrigger`
+/// flags: `success` 1, `command_not_found` 2 and `error` 6, which
+/// includes a command not found.
+pub fn expand_feedback(attr: TokenStream, input: ItemFn) -> Result<TokenStream> {
+    let list: MetaList = syn::parse2(attr)?;
+    let mut name = None;
+    let mut description = None;
+    let mut trigger: u32 = 0;
+    for m in list.0 {
+        match m {
+            Meta::NameValue(nv) => {
+                let key = key_of(&nv.path)?;
+                match key.as_str() {
+                    "name" => name = Some(lit_str(&nv.value)?),
+                    "description" => description = Some(lit_str(&nv.value)?),
+                    "trigger" => {
+                        let text = lit_str(&nv.value)?;
+                        for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                            trigger |= match part {
+                                "success" => 1,
+                                "command_not_found" => 2,
+                                "error" => 6,
+                                unknown => {
+                                    return Err(syn::Error::new_spanned(
+                                        &nv.value,
+                                        format!("unknown feedback trigger `{unknown}`; use success, command_not_found or error"),
+                                    ));
+                                }
+                            };
+                        }
+                    }
+                    unknown => return Err(syn::Error::new_spanned(nv.path, format!("unknown #[feedback] key `{unknown}`"))),
+                }
+            }
+            other => return Err(syn::Error::new_spanned(other, "#[feedback] takes name = \"...\", trigger = \"...\", description = \"...\"")),
+        }
+    }
+    let span = proc_macro2::Span::call_site();
+    let name = name.ok_or_else(|| syn::Error::new(span, "#[feedback] needs name = \"...\", the name PowerShell shows above the feedback"))?;
+    if trigger == 0 {
+        trigger = 6;
+    }
+    let description = match description {
+        Some(text) => text,
+        None => name.clone(),
+    };
+    let vis = &input.vis;
+    let ident = &input.sig.ident;
+    let block = &input.block;
+    let arg = match input.sig.inputs.first() {
+        Some(a) => a,
+        None => return Err(syn::Error::new_spanned(&input.sig, "a feedback provider takes &FeedbackContext")),
+    };
+    Ok(quote! {
+        #[allow(non_camel_case_types)]
+        #vis struct #ident;
+
+        impl ::pwrs::feedback::FeedbackFn for #ident {
+            const NAME: &'static str = #name;
+            const DESCRIPTION: &'static str = #description;
+            const TRIGGER: u32 = #trigger;
+            fn feedback(#arg) -> ::pwrs::PsResult<::core::option::Option<::pwrs::Feedback>> #block
+        }
+    })
+}
+
 /// The `cmdlet` and `parameter` keys both `#[completer]` and
 /// `#[transform]` take, named in the errors by the attribute that reads
 /// them.

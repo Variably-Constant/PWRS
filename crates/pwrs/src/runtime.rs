@@ -22,6 +22,7 @@ static REGISTRY: OnceLock<&'static [CmdletEntry]> = OnceLock::new();
 static CLASSES: OnceLock<&'static [ClassEntry]> = OnceLock::new();
 static COMPLETERS: OnceLock<&'static [CompleterEntry]> = OnceLock::new();
 static TRANSFORMS: OnceLock<&'static [TransformEntry]> = OnceLock::new();
+static FEEDBACK: OnceLock<&'static [crate::feedback::FeedbackEntry]> = OnceLock::new();
 pub type DynParamsFn = fn(&PsHashtable) -> PsResult<Vec<DynamicParam>>;
 /// Keyed by cmdlet `Verb-Noun`, resolved to a cmdlet id at dispatch.
 static DYNPARAMS: OnceLock<&'static [(&'static str, DynParamsFn)]> = OnceLock::new();
@@ -37,6 +38,7 @@ pub struct ModuleTables {
     pub classes: &'static [ClassEntry],
     pub completers: &'static [CompleterEntry],
     pub transforms: &'static [TransformEntry],
+    pub feedback: &'static [crate::feedback::FeedbackEntry],
     /// Keyed by cmdlet `Verb-Noun`, resolved to a cmdlet id at dispatch.
     pub dynparams: &'static [(&'static str, DynParamsFn)],
     pub providers: &'static [ProviderEntry],
@@ -61,6 +63,7 @@ pub unsafe fn module_init(table: *const HostVTable, tables: &ModuleTables) -> Ps
     let stored_classes = CLASSES.get_or_init(|| tables.classes);
     COMPLETERS.get_or_init(|| tables.completers);
     TRANSFORMS.get_or_init(|| tables.transforms);
+    FEEDBACK.get_or_init(|| tables.feedback);
     DYNPARAMS.get_or_init(|| tables.dynparams);
     PROVIDERS.get_or_init(|| tables.providers);
     LIFECYCLE.get_or_init(|| tables.lifecycle);
@@ -107,7 +110,7 @@ pub fn json_body(s: &str) -> String {
 /// JSON descriptor: `{"abi":1,"name":...,"cmdlets":[...],"classes":[...]}`
 /// where each entry is its `DESCRIPTOR` with the id inserted.
 pub fn module_descriptor(module_name: &str, tables: &ModuleTables) -> ModuleDescriptor {
-    let ModuleTables { cmdlets, classes, completers, transforms, dynparams, providers, lifecycle } = tables;
+    let ModuleTables { cmdlets, classes, completers, transforms, feedback, dynparams, providers, lifecycle } = tables;
     let json = DESCRIPTOR.get_or_init(|| {
         let mut s = String::from("{\"abi\":1,\"name\":\"");
         s.push_str(module_name);
@@ -156,6 +159,18 @@ pub fn module_descriptor(module_name: &str, tables: &ModuleTables) -> ModuleDesc
                 None => (t.target, ""),
             };
             s.push_str(&format!("{{\"id\":{i},\"cmdlet\":\"{cmdlet}\",\"parameter\":\"{parameter}\"}}"));
+        }
+        s.push_str("],\"feedback\":[");
+        for (i, f) in feedback.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"id\":{i},\"name\":\"{}\",\"description\":\"{}\",\"trigger\":{}}}",
+                json_body(f.name),
+                json_body(f.description),
+                f.trigger
+            ));
         }
         s.push_str("],\"providers\":[");
         for (i, p) in providers.iter().enumerate() {
@@ -219,6 +234,59 @@ pub unsafe fn transform_invoke(transform_id: u32, value: PsHandle, out: *mut PsH
         (entry.run)(&given)
     }));
     unsafe { finish_object_as(result, out, err, refusal_handle) }
+}
+
+/// Runs feedback provider `feedback_id` over what the engine's
+/// `FeedbackContext` says of the command line that just ended, on a
+/// thread of PowerShell's pool. `out` receives the cells `FeedbackBase`
+/// makes a `FeedbackItem` of: the header, the actions as a `string[]`,
+/// the footer or null, and the layout, 0 for portrait and 1 for
+/// landscape; or null for no feedback.
+///
+/// # Safety
+/// `context` points at a context whose strings live for the call; `out`
+/// and `err` are out-pointers.
+pub unsafe fn feedback_invoke(feedback_id: u32, context: *const pwrs_sys::PsFeedbackContext, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus {
+    let _called_in = crate::host::CalledIn::enter();
+    let result = catch_unwind(AssertUnwindSafe(|| -> PsResult<PsObject> {
+        let providers = FEEDBACK.get().ok_or_else(|| PsError::new(ErrorCategory::InvalidOperation, "PwrsNotInitialized", "module not initialized"))?;
+        let entry = providers
+            .get(feedback_id as usize)
+            .ok_or_else(|| PsError::new(ErrorCategory::InvalidArgument, "PwrsUnknownFeedback", format!("no feedback provider with id {feedback_id}")))?;
+        let given = unsafe { context.as_ref() }.ok_or_else(|| PsError::new(ErrorCategory::InvalidArgument, "PwrsNoFeedbackContext", "the runtime passed no feedback context"))?;
+        let read = |s: PsStr16| -> PsResult<String> { unsafe { crate::text::try_from_str16(s.ptr, s.len) } };
+        let last_error = if given.has_error == 0 {
+            None
+        } else {
+            let category = match ErrorCategory::from_code(given.error_category) {
+                Some(category) => category,
+                None => ErrorCategory::NotSpecified,
+            };
+            Some(crate::feedback::FeedbackError {
+                id: read(given.error_id)?,
+                category,
+                message: read(given.error_message)?,
+                exception_type: read(given.error_type)?,
+            })
+        };
+        let ctx = crate::feedback::FeedbackContext {
+            trigger: crate::feedback::FeedbackTrigger::from_flags(given.trigger),
+            command_line: read(given.command_line)?,
+            location: read(given.location)?,
+            last_error,
+        };
+        match (entry.run)(&ctx)? {
+            None => Ok(PsObject::null()),
+            Some(feedback) => {
+                let layout: i32 = match feedback.layout {
+                    crate::feedback::FeedbackLayout::Portrait => 0,
+                    crate::feedback::FeedbackLayout::Landscape => 1,
+                };
+                vec![feedback.header.into_ps()?, crate::PsArray(feedback.actions).into_ps()?, feedback.footer.into_ps()?, layout.into_ps()?].into_ps()
+            }
+        }
+    }));
+    unsafe { finish_object(result, out, err) }
 }
 
 /// Runs the `validate_with` function of parameter `parameter` of cmdlet
@@ -780,6 +848,7 @@ macro_rules! export_module {
         $(, enums: [$($enm:ty),* $(,)?])?
         $(, completers: [$($cmp:ty),* $(,)?])?
         $(, transforms: [$($tfm:ty),* $(,)?])?
+        $(, feedback: [$($fbk:ty),* $(,)?])?
         $(, dynamic_params: [$($dpc:ty),* $(,)?])?
         $(, providers: [$($prov:ty),* $(,)?])?
         $(, on_load: $lod:ty)?
@@ -835,6 +904,15 @@ macro_rules! export_module {
             } ),* )?
         ];
 
+        static __PWRS_FEEDBACK: &[$crate::feedback::FeedbackEntry] = &[
+            $( $( $crate::feedback::FeedbackEntry {
+                name: <$fbk as $crate::feedback::FeedbackFn>::NAME,
+                description: <$fbk as $crate::feedback::FeedbackFn>::DESCRIPTION,
+                trigger: <$fbk as $crate::feedback::FeedbackFn>::TRIGGER,
+                run: <$fbk as $crate::feedback::FeedbackFn>::feedback,
+            } ),* )?
+        ];
+
         static __PWRS_DYNPARAMS: &[(&'static str, fn(&$crate::PsHashtable) -> $crate::PsResult<::std::vec::Vec<$crate::completer::DynamicParam>>)] = &[
             $( $( (
                 <$dpc as $crate::cmdlet::CmdletMeta>::NAME,
@@ -863,6 +941,7 @@ macro_rules! export_module {
                 classes: __PWRS_CLASSES,
                 completers: __PWRS_COMPLETERS,
                 transforms: __PWRS_TRANSFORMS,
+                feedback: __PWRS_FEEDBACK,
                 dynparams: __PWRS_DYNPARAMS,
                 providers: __PWRS_PROVIDERS,
                 lifecycle: &__PWRS_LIFECYCLE,
@@ -916,6 +995,16 @@ macro_rules! export_module {
             err: *mut $crate::sys::PsHandle,
         ) -> $crate::sys::PsStatus {
             unsafe { $crate::runtime::transform_invoke(transform_id, value, out, err) }
+        }
+
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn pwrs_feedback_invoke(
+            feedback_id: u32,
+            context: *const $crate::sys::PsFeedbackContext,
+            out: *mut $crate::sys::PsHandle,
+            err: *mut $crate::sys::PsHandle,
+        ) -> $crate::sys::PsStatus {
+            unsafe { $crate::runtime::feedback_invoke(feedback_id, context, out, err) }
         }
 
         #[unsafe(no_mangle)]

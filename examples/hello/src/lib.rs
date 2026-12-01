@@ -6192,6 +6192,23 @@ impl Cmdlet for GetHelloLibraryFolder {
     }
 }
 
+/// hello's feedback provider. After a command line that mentions a
+/// greeting fails, PowerShell shows what it reports: the header names how
+/// the line failed and where, the actions suggest `Get-Greeting`, and the
+/// footer quotes the error's message.
+#[feedback(name = "Hello", trigger = "error", description = "Suggests Get-Greeting after a command line about greetings fails")]
+pub fn suggest_greeting(ctx: &FeedbackContext) -> PsResult<Option<Feedback>> {
+    let Some(error) = &ctx.last_error else {
+        return Ok(None);
+    };
+    if !ctx.command_line.to_ascii_lowercase().contains("greet") {
+        return Ok(None);
+    }
+    let header = format!("{:?} {:?} {} at {}", ctx.trigger, error.category, error.exception_type, ctx.location);
+    let actions = vec!["Get-Greeting -Name World".to_string(), format!("Get-Help Get-Greeting # after: {}", ctx.command_line)];
+    Ok(Some(Feedback::new(header, actions).with_footer(error.message.clone())))
+}
+
 /// Writes the PowerShell the module runs in, as `pwrs::engine` reports it:
 /// its version, its edition and the version of the .NET under it.
 ///
@@ -6595,6 +6612,7 @@ pwrs::export_module! {
     enums: [Signal],
     completers: [complete_color],
     transforms: [as_bytes, level_word],
+    feedback: [suggest_greeting],
     dynamic_params: [GetRustReading, GetRustBlindReading],
     on_load: make_registration,
     on_import: count_import,

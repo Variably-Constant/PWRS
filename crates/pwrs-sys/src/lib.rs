@@ -146,6 +146,29 @@ pub const PS_TASK_FAULT: PsTaskOutcome = 1;
 /// Canceled.
 pub const PS_TASK_CANCEL: PsTaskOutcome = 2;
 
+/// What a feedback provider is asked about, as `pwrs_feedback_invoke`
+/// receives it from the engine's `FeedbackContext`. The strings are
+/// borrowed for the call.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PsFeedbackContext {
+    /// The context's `FeedbackTrigger` value: 1 success, 2 a command not
+    /// found, 6 another error.
+    pub trigger: u32,
+    pub command_line: PsStr16,
+    /// The current location, as `$PWD` shows it.
+    pub location: PsStr16,
+    /// 1 when the command line ended with an error, whose fields follow.
+    pub has_error: u8,
+    /// The record's `FullyQualifiedErrorId`.
+    pub error_id: PsStr16,
+    /// Its `System.Management.Automation.ErrorCategory` value.
+    pub error_category: u32,
+    pub error_message: PsStr16,
+    /// The full name of its exception's type.
+    pub error_type: PsStr16,
+}
+
 /// Which PowerShell a module runs in, as `engine_info` writes it.
 pub type PsEdition = u32;
 /// PowerShell 7 and later, on .NET.
@@ -935,6 +958,13 @@ pub mod exports {
     /// argument. The runtime binds it optionally, so a module built
     /// before it existed still loads.
     pub const VALIDATE_INVOKE: &str = "pwrs_validate_invoke";
+    /// `extern "C" fn(feedback_id: u32, context: *const PsFeedbackContext, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus`;
+    /// runs a `#[feedback]` provider on a thread of PowerShell's pool and
+    /// writes its feedback to `out`: an `object[]` of the header, the
+    /// actions as a `string[]`, the footer or null, and the layout, 0 for
+    /// portrait and 1 for landscape, or null for none. The runtime binds
+    /// it optionally, so a module built before it existed still loads.
+    pub const FEEDBACK_INVOKE: &str = "pwrs_feedback_invoke";
     pub const DYNPARAMS_INVOKE: &str = "pwrs_dynparams_invoke";
     /// `extern "C" fn(provider_id: u32, op: u32, instance: *mut c_void, args: PsHandle, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus`;
     /// runs one provider operation against the current drive's instance

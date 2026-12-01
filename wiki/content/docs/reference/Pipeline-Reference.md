@@ -262,6 +262,19 @@ For a thread the module starts to own a window, a COM object or anything else th
 | `apartment` | `() -> Option<Apartment>` | the calling thread's apartment, as `CoGetApartmentType` reports it; `None` where there is no COM, which is everywhere but Windows |
 | `Apartment` | enum | `Sta`, `MainSta`, `Mta`, `ImplicitMta` (a thread that never initialized COM in a process where another thread joined the multithreaded apartment), `Neutral`, `NotInitialized` |
 
+## `FeedbackContext`, `Feedback` and `FeedbackFn` (`feedback.rs`)
+
+What a `#[feedback]` provider is told and what it returns. See [How To Add A Feedback Provider](../how-to/How-To-Add-A-Feedback-Provider.md).
+
+| Item | Signature | Does |
+|---|---|---|
+| `FeedbackContext` | `{ trigger: FeedbackTrigger, command_line: String, location: String, last_error: Option<FeedbackError> }` | the command line that just ended, as typed; the location as `$PWD` shows it; and the error that ended it, `None` after a success |
+| `FeedbackTrigger` | `Success`, `CommandNotFound` or `Error` | what ended the command line |
+| `FeedbackError` | `{ id: String, category: ErrorCategory, message: String, exception_type: String }` | the error record's `FullyQualifiedErrorId` and category, and its exception's message and type name |
+| `Feedback` | `{ header: String, actions: Vec<String>, footer: Option<String>, layout: FeedbackLayout }` | what PowerShell shows; `Feedback::new(header, actions)` makes one laid out one action per line with no footer, `.with_footer(text)` adds the footer and `.landscape()` lays the actions out side by side |
+| `FeedbackLayout` | `Portrait` (the default) or `Landscape` | PowerShell's `FeedbackDisplayLayout` |
+| `FeedbackFn` | `NAME`, `DESCRIPTION`, `TRIGGER: u32`, `fn feedback(ctx: &FeedbackContext) -> PsResult<Option<Feedback>>` | what `#[feedback]` implements on the unit struct it makes of the function, which `export_module!` lists under `feedback`; `TRIGGER` holds PowerShell's `FeedbackTrigger` flags, `TRIGGER_SUCCESS` 1, `TRIGGER_COMMAND_NOT_FOUND` 2 and `TRIGGER_ERROR` 6, which includes a command not found |
+
 ## `pwrs::engine`, `Engine`, `Edition` and `Version` (`engine.rs`)
 
 The PowerShell a module runs in, so a module can use an API only some releases have and leave it alone in the others. See [How To Call .NET From Rust](../how-to/How-To-Call-DotNet-From-Rust.md#an-api-only-newer-powershell-has).

@@ -93,6 +93,22 @@ pub fn transform(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
+/// `#[feedback(name = "Hints", trigger = "error", description = "...")]`
+/// on a `fn(ctx: &FeedbackContext) -> PsResult<Option<Feedback>>`. The
+/// function becomes a unit struct implementing `FeedbackFn`, so its name
+/// is what `export_module!` lists under `feedback`. `trigger` names the
+/// command lines it is asked about, any of `success`, `command_not_found`
+/// and `error` separated by commas, `error` by default; PowerShell counts
+/// a command not found as an error. `description` defaults to the name.
+#[proc_macro_attribute]
+pub fn feedback(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as ItemFn);
+    match completers::expand_feedback(attr.into(), input) {
+        Ok(ts) => ts.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
 /// `#[dynamic_params(cmdlet = GetThing)]` on a free
 /// `fn(bound: &PsHashtable) -> PsResult<Vec<DynamicParam>>`; the
 /// function becomes the cmdlet type's `DynamicParams` impl.

@@ -10,7 +10,7 @@
 
 #![cfg_attr(all(target_arch = "arm", feature = "arm-neon"), feature(stdarch_arm_neon_intrinsics, arm_target_feature, stdarch_aarch32_crc32))]
 
-pub use pwrs_macros::{cmdlet, completer, dynamic_params, on_import, on_load, on_remove, on_unload, param, provider, psclass, psenum, psfield, psmethods, tiered, transform};
+pub use pwrs_macros::{cmdlet, completer, dynamic_params, feedback, on_import, on_load, on_remove, on_unload, param, provider, psclass, psenum, psfield, psmethods, tiered, transform};
 pub use pwrs_sys as sys;
 
 pub mod class;
@@ -24,6 +24,7 @@ mod engine;
 pub mod error;
 pub mod events;
 mod fallible;
+pub mod feedback;
 pub mod helper;
 pub mod host;
 pub mod host_ui;
@@ -65,6 +66,7 @@ pub use dynamic::PsType;
 pub use engine::{engine, Edition, Engine, Version};
 pub use error::{ErrorCategory, PsError, PsResult};
 pub use events::{PsEventRecord, PsEventSubscription, PsEvents, PsSubscription};
+pub use feedback::{Feedback, FeedbackContext, FeedbackError, FeedbackLayout, FeedbackTrigger};
 pub use helper::{helper_path, library_folder, native_file_path};
 pub use host::{attach_current_thread, AttachedThread};
 pub use job::{CmdletJob, JobBody, JobContext};
@@ -91,8 +93,8 @@ pub use wrapper::Wrapper;
 
 pub mod prelude {
     pub use crate::{
-        cmdlet, completer, dynamic_params, export_module, on_import, on_load, on_remove, on_unload, param, provider, psclass, psenum, psfield, psmethods, transform, Call, Cmdlet, CmdletJob,
-        CmdletMeta, Completion, ConsoleColor,
+        cmdlet, completer, dynamic_params, export_module, feedback, on_import, on_load, on_remove, on_unload, param, provider, psclass, psenum, psfield, psmethods, transform, Call, Cmdlet,
+        CmdletJob, CmdletMeta, Completion, ConsoleColor, Feedback, FeedbackContext, FeedbackError, FeedbackLayout, FeedbackTrigger,
         CompletionContext, DateTimeKind, Drive, DynamicParam, Enlistment, ErrorCategory, FromPs, HostUi, IntoPs, Item, JobBody, JobContext, Order, Pipeline, Progress, Provider, PsArray,
         PsArrayMut, PsBigInt, PsCredential, PsDateTime, PsDateTimeOffset, PsDecimal, PsDecimalBits, PsError, PsErrorRecord, PsEventRecord, PsEventSubscription, PsEvents, PsGuid,
         PsHashtable, PsMemory, PsMemoryView, PsObject, PsPaging, PsProxy, PsReadOnlyTable, PsResult, PsRevocation, PsScriptBlock, PsSecureString, PsSteppable, PsString, PsStringUnits,

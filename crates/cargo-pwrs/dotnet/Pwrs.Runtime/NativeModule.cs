@@ -82,6 +82,8 @@ namespace Pwrs
             internal readonly delegate* unmanaged[Cdecl]<uint, uint, IntPtr, IntPtr, IntPtr*, IntPtr*, int> Provider;
             /// <summary>Null for a library built before the export existed.</summary>
             internal readonly delegate* unmanaged[Cdecl]<uint, IntPtr*, int> Lifecycle;
+            /// <summary>Null for a library built before the export existed.</summary>
+            internal readonly delegate* unmanaged[Cdecl]<uint, PsFeedbackContext*, IntPtr*, IntPtr*, int> Feedback;
 #else
             internal readonly ModuleInitFn Init;
             internal readonly CmdletCreateFn Create;
@@ -126,6 +128,7 @@ namespace Pwrs
                 DynParams = (delegate* unmanaged[Cdecl]<uint, IntPtr, IntPtr*, IntPtr*, int>)Loader.Export(Lib, "pwrs_dynparams_invoke");
                 Provider = (delegate* unmanaged[Cdecl]<uint, uint, IntPtr, IntPtr, IntPtr*, IntPtr*, int>)Loader.Export(Lib, "pwrs_provider_invoke");
                 Lifecycle = (delegate* unmanaged[Cdecl]<uint, IntPtr*, int>)Loader.TryExport(Lib, "pwrs_module_lifecycle");
+                Feedback = (delegate* unmanaged[Cdecl]<uint, PsFeedbackContext*, IntPtr*, IntPtr*, int>)Loader.TryExport(Lib, "pwrs_feedback_invoke");
 #else
                 Init = Loader.GetExport<ModuleInitFn>(Lib, "pwrs_module_init");
                 Create = Loader.GetExport<CmdletCreateFn>(Lib, "pwrs_cmdlet_create");
@@ -1175,6 +1178,7 @@ namespace Pwrs
                 {
                     Lifecycle(OpLoad);
                     _loaded = true;
+                    RegisterFeedback(errors);
                 }
                 Count(runspace, 1);
                 try
@@ -1349,17 +1353,123 @@ namespace Pwrs
         /// <summary>Inside the gate: runs the load hook of the copy in use, adding its error to <paramref name="errors"/>.</summary>
         private void Load(List<Exception> errors)
         {
-            if (Run(OpLoad, errors)) _loaded = true;
+            if (Run(OpLoad, errors))
+            {
+                _loaded = true;
+                RegisterFeedback(errors);
+            }
+        }
+
+#if NET
+        /// <summary>The module's feedback providers, which the generated shell gives at its first import.</summary>
+        private FeedbackBase[] _feedback = Array.Empty<FeedbackBase>();
+        /// <summary>Whether the providers are registered with the subsystem manager now.</summary>
+        private bool _feedbackRegistered;
+
+        /// <summary>
+        /// Takes the module's feedback providers, from the generated shell's
+        /// import hook before the import runs. The providers are registered
+        /// once the module has loaded in the process and removed when it
+        /// unloads.
+        /// </summary>
+        public void Provide(params FeedbackBase[] providers)
+        {
+            if (_feedback.Length == 0) _feedback = providers;
         }
 
         /// <summary>
-        /// Inside the gate: detaches the module's handlers still on COM
-        /// objects' events, then runs the unload hook of the copy in use,
+        /// Runs feedback provider <paramref name="id"/> over the engine's
+        /// <paramref name="context"/>, returning the header, the actions,
+        /// the footer and the layout, or null for no feedback. It throws
+        /// what the provider failed with, which PowerShell drops.
+        /// </summary>
+        internal object?[]? Feedback(uint id, System.Management.Automation.Subsystem.Feedback.FeedbackContext context)
+        {
+            Bindings b = _b;
+            if (b.Feedback == null) throw new PwrsException("this module's library has no pwrs_feedback_invoke");
+            ErrorRecord? error = context.LastError;
+            string commandLine = context.CommandLine ?? string.Empty;
+            string location = context.CurrentLocation?.ToString() ?? string.Empty;
+            string errorId = error?.FullyQualifiedErrorId ?? string.Empty;
+            string errorMessage = error?.Exception?.Message ?? string.Empty;
+            string errorType = error?.Exception?.GetType().FullName ?? string.Empty;
+            IntPtr result = IntPtr.Zero;
+            IntPtr err = IntPtr.Zero;
+            int status;
+            fixed (char* c = commandLine, l = location, i = errorId, m = errorMessage, t = errorType)
+            {
+                var given = new PsFeedbackContext
+                {
+                    Trigger = (uint)context.Trigger,
+                    CommandLine = new PsStr16 { Ptr = (ushort*)c, Len = (nuint)commandLine.Length },
+                    Location = new PsStr16 { Ptr = (ushort*)l, Len = (nuint)location.Length },
+                    HasError = error == null ? (byte)0 : (byte)1,
+                    ErrorId = new PsStr16 { Ptr = (ushort*)i, Len = (nuint)errorId.Length },
+                    ErrorCategory = error == null ? 0u : (uint)error.CategoryInfo.Category,
+                    ErrorMessage = new PsStr16 { Ptr = (ushort*)m, Len = (nuint)errorMessage.Length },
+                    ErrorType = new PsStr16 { Ptr = (ushort*)t, Len = (nuint)errorType.Length },
+                };
+                status = b.Feedback(id, &given, &result, &err);
+            }
+            if (status == Native.Ok && result == IntPtr.Zero) return null;
+            return Rows(status, result, err);
+        }
+
+        /// <summary>
+        /// Inside the gate: registers the module's feedback providers with
+        /// the subsystem manager, adding a refusal, such as an id another
+        /// copy of the module registered, to <paramref name="errors"/>.
+        /// </summary>
+        private void RegisterFeedback(List<Exception> errors)
+        {
+            if (_feedbackRegistered || _feedback.Length == 0) return;
+            foreach (FeedbackBase provider in _feedback)
+            {
+                try
+                {
+                    System.Management.Automation.Subsystem.SubsystemManager.RegisterSubsystem(System.Management.Automation.Subsystem.SubsystemKind.FeedbackProvider, provider);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(new PwrsException($"the feedback provider {provider.Name} could not be registered: {e.Message}", e));
+                }
+            }
+            _feedbackRegistered = true;
+        }
+
+        /// <summary>Inside the gate: removes the module's feedback providers, adding a refusal to <paramref name="errors"/>.</summary>
+        private void UnregisterFeedback(List<Exception> errors)
+        {
+            if (!_feedbackRegistered) return;
+            foreach (FeedbackBase provider in _feedback)
+            {
+                try
+                {
+                    System.Management.Automation.Subsystem.SubsystemManager.UnregisterSubsystem(System.Management.Automation.Subsystem.SubsystemKind.FeedbackProvider, provider.Id);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(new PwrsException($"the feedback provider {provider.Name} could not be removed: {e.Message}", e));
+                }
+            }
+            _feedbackRegistered = false;
+        }
+#else
+        private void RegisterFeedback(List<Exception> errors) { }
+
+        private void UnregisterFeedback(List<Exception> errors) { }
+#endif
+
+        /// <summary>
+        /// Inside the gate: removes the module's feedback providers,
+        /// detaches its handlers still on COM objects' events, then runs
+        /// the unload hook of the copy in use,
         /// adding what fails to <paramref name="errors"/>. The copy counts
         /// as not loaded after it either way.
         /// </summary>
         private void Unload(List<Exception> errors)
         {
+            UnregisterFeedback(errors);
             foreach (Exception e in _comHooks.DetachAll())
             {
                 errors.Add(new PwrsException($"detaching a COM event handler failed as the module unloaded: {e.Message}", e));
