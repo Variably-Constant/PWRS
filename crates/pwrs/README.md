@@ -12,7 +12,7 @@
 [![PowerShell](https://img.shields.io/badge/PowerShell-7.4%2B%20%7C%205.1-5391FE.svg?style=flat-square)](https://learn.microsoft.com/powershell/)
 [![.NET](https://img.shields.io/badge/.NET-8%2B-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [Getting started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/) | [API reference](https://docs.rs/PoWerRuSt) | [Repository](https://github.com/Variably-Constant/PWRS) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [Getting started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/) | [API reference](https://docs.rs/PoWerRuSt) | [Repository](https://github.com/Variably-Constant/PWRS) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
 
 A cmdlet is a Rust struct and its fields are the parameters, converted and validated by PowerShell's own binder before your code runs. `cargo pwrs build` turns the crate into a module folder `Import-Module` loads in PowerShell 7 from 7.4 on and in Windows PowerShell 5.1. No .NET SDK is installed anywhere: the C# compiler is fetched once and runs on the runtime pwsh already ships.
 
@@ -21,27 +21,27 @@ A cmdlet is a Rust struct and its fields are the parameters, converted and valid
 ## Features
 
 - A cmdlet is a Rust struct, and PowerShell's own binder converts, validates and completes its `#[param]` fields.
-- [Port an existing Rust crate](https://variably-constant.github.io/PWRS/docs/how-to/how-to-port-a-crate/) without changing it: the repository's `examples/toml` makes the toml crate into `ConvertFrom-Toml` and `ConvertTo-Toml`.
-- [Output classes, enums, completers, dynamic parameters and providers](https://variably-constant.github.io/PWRS/docs/reference/attribute-reference/), generated from Rust and reflected over like any SDK module.
-- [Rust work runs as a PowerShell job](https://variably-constant.github.io/PWRS/docs/how-to/how-to-run-work-as-a-job/) that `Get-Job`, `Receive-Job` and `Stop-Job` work on, and a cmdlet can take `-AsJob`.
-- [Transactions](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/#transactions): a cmdlet or a provider enlists Rust work in the current transaction, in Windows PowerShell 5.1.
-- [Wrap another command](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/#wrap-another-command), stepping it record by record as a C# wrapper does, or declare a cmdlet as a proxy of another command.
-- One native call per phase, and [zero-copy borrows](https://variably-constant.github.io/PWRS/docs/how-to/how-to-call-dotnet-from-rust/) of managed arrays in both directions.
-- [Each value has its own CLR type](https://variably-constant.github.io/PWRS/docs/reference/conversions-reference/): an `i32` arrives as a `System.Int32`, not a widened `Int64`.
+- [Port an existing Rust crate](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Port-A-Crate/) without changing it: the repository's `examples/toml` makes the toml crate into `ConvertFrom-Toml` and `ConvertTo-Toml`.
+- [Output classes, enums, completers, dynamic parameters and providers](https://wiki.variablyconstant.com/pwrs/reference/Attribute-Reference/), generated from Rust and reflected over like any SDK module.
+- [Rust work runs as a PowerShell job](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Run-Work-As-A-Job/) that `Get-Job`, `Receive-Job` and `Stop-Job` work on, and a cmdlet can take `-AsJob`.
+- [Transactions](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/#transactions): a cmdlet or a provider enlists Rust work in the current transaction, in Windows PowerShell 5.1.
+- [Wrap another command](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/#wrap-another-command), stepping it record by record as a C# wrapper does, or declare a cmdlet as a proxy of another command.
+- One native call per phase, and [zero-copy borrows](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Call-DotNet-From-Rust/) of managed arrays in both directions.
+- [Each value has its own CLR type](https://wiki.variablyconstant.com/pwrs/reference/Conversions-Reference/): an `i32` arrives as a `System.Int32`, not a widened `Int64`.
 - Writing to a stream off the pipeline thread is a compile error, since `Pipeline<'ps>` is `!Send`.
-- [Reload a rebuilt module in a live session](https://variably-constant.github.io/PWRS/docs/how-to/how-to-reload-a-module/), on both hosts.
-- [PowerShell 7.4 and later, and Windows PowerShell 5.1](https://variably-constant.github.io/PWRS/docs/explanation/two-hosts/), from one build on any machine, with no .NET SDK installed.
-- [Hand-written C#](https://variably-constant.github.io/PWRS/docs/how-to/how-to-add-hybrid-csharp/) under `src/csharp/` compiles into the same shell assembly.
-- [Authenticode signing](https://variably-constant.github.io/PWRS/docs/how-to/how-to-sign-a-module/) of every script and Windows executable, with a catalog, on Windows, Linux, FreeBSD or macOS.
-- `cargo pwrs build | test | publish | sign | new | merge | toolchain`, with Pester in both hosts, and [`PWRS_TRACE`](https://variably-constant.github.io/PWRS/docs/how-to/how-to-trace-a-module/) for both sides' counters in a running module and every process `cargo pwrs` starts.
+- [Reload a rebuilt module in a live session](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Reload-A-Module/), on both hosts.
+- [PowerShell 7.4 and later, and Windows PowerShell 5.1](https://wiki.variablyconstant.com/pwrs/explanation/Two-Hosts/), from one build on any machine, with no .NET SDK installed.
+- [Hand-written C#](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-Hybrid-CSharp/) under `src/csharp/` compiles into the same shell assembly.
+- [Authenticode signing](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Sign-A-Module/) of every script and Windows executable, with a catalog, on Windows, Linux, FreeBSD or macOS.
+- `cargo pwrs build | test | publish | sign | new | merge | toolchain`, with Pester in both hosts, and [`PWRS_TRACE`](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Trace-A-Module/) for both sides' counters in a running module and every process `cargo pwrs` starts.
 
 ### Beyond PyO3
 
-PyO3 has no counterpart for these, for the reasons [PWRS and PyO3](https://variably-constant.github.io/PWRS/docs/explanation/pwrs-and-pyo3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) gives:
+PyO3 has no counterpart for these, for the reasons [PWRS and PyO3](https://wiki.variablyconstant.com/pwrs/explanation/Pwrs-And-PyO3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) gives:
 
-- [Classes deriving from .NET classes, such as `System.IO.Stream`, or implementing .NET interfaces](https://variably-constant.github.io/PWRS/docs/how-to/how-to-return-objects/#a-net-base-class-and-net-interfaces), each member a Rust method, out, ref and generic ones included and the rest stubbed, so a `StreamReader` reads a Rust stream and a `Dictionary` copies a Rust `IDictionary`.
-- [.NET events on Rust classes](https://variably-constant.github.io/PWRS/docs/how-to/how-to-raise-and-handle-object-events/): a class raises its own events and its interfaces', `INotifyPropertyChanged` included, from any thread, and Rust handles any .NET object's events in the order raised.
-- [Instruction sets](https://variably-constant.github.io/PWRS/docs/how-to/how-to-use-instruction-sets/): `#[pwrs::tiered]` compiles one body per x86-64 level and AArch64 feature tier and runs the copy the CPU supports, and `pwrs::simd`'s kernels give their scalar form's bits at every tier. The `arm-neon` feature gives them NEON bodies on 32-bit ARM. A library compiled for more than the CPU offers refuses to import, naming what it lacks.
+- [Classes deriving from .NET classes, such as `System.IO.Stream`, or implementing .NET interfaces](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Return-Objects/#a-net-base-class-and-net-interfaces), each member a Rust method, out, ref and generic ones included and the rest stubbed, so a `StreamReader` reads a Rust stream and a `Dictionary` copies a Rust `IDictionary`.
+- [.NET events on Rust classes](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Raise-And-Handle-Object-Events/): a class raises its own events and its interfaces', `INotifyPropertyChanged` included, from any thread, and Rust handles any .NET object's events in the order raised.
+- [Instruction sets](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Use-Instruction-Sets/): `#[pwrs::tiered]` compiles one body per x86-64 level and AArch64 feature tier and runs the copy the CPU supports, and `pwrs::simd`'s kernels give their scalar form's bits at every tier. The `arm-neon` feature gives them NEON bodies on 32-bit ARM. A library compiled for more than the CPU offers refuses to import, naming what it lacks.
 
 ## Quick start
 
@@ -108,12 +108,12 @@ The doc comment becomes the help text and the `# Examples` lines become `Get-Hel
 
 ## Documentation
 
-The [documentation site](https://variably-constant.github.io/PWRS/) has every page; these are the ones most readers start from.
+The [documentation site](https://wiki.variablyconstant.com/pwrs/) has every page; these are the ones most readers start from.
 
-- **Tutorials:** [ten chapters](https://variably-constant.github.io/PWRS/docs/tutorials/) that build one module from [Getting Started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/) to [Shipping](https://variably-constant.github.io/PWRS/docs/tutorials/shipping/); the [Hello Tour](https://variably-constant.github.io/PWRS/docs/reference/hello-tour/) goes through the example module command by command.
-- **How-to guides:** [write a cmdlet](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/), [return objects](https://variably-constant.github.io/PWRS/docs/how-to/how-to-return-objects/), [write a provider](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-provider/), [add completers and dynamic parameters](https://variably-constant.github.io/PWRS/docs/how-to/how-to-add-completers-and-dynamic-parameters/), [call .NET from Rust](https://variably-constant.github.io/PWRS/docs/how-to/how-to-call-dotnet-from-rust/), [use threads](https://variably-constant.github.io/PWRS/docs/how-to/how-to-use-threads/), [test a module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-test-a-module/), [publish](https://variably-constant.github.io/PWRS/docs/how-to/how-to-publish/), [fix a failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/), and [the rest](https://variably-constant.github.io/PWRS/docs/how-to/).
-- **Explanation:** [Why PWRS](https://variably-constant.github.io/PWRS/docs/explanation/why-pwrs/), [The Bridge](https://variably-constant.github.io/PWRS/docs/explanation/the-bridge/), [Two Hosts](https://variably-constant.github.io/PWRS/docs/explanation/two-hosts/), [PWRS and PyO3](https://variably-constant.github.io/PWRS/docs/explanation/pwrs-and-pyo3/).
-- **Reference:** [attributes](https://variably-constant.github.io/PWRS/docs/reference/attribute-reference/), [conversions](https://variably-constant.github.io/PWRS/docs/reference/conversions-reference/), [the `Pipeline` API](https://variably-constant.github.io/PWRS/docs/reference/pipeline-reference/), [`cargo pwrs`](https://variably-constant.github.io/PWRS/docs/reference/cargo-pwrs-reference/), [environment variables](https://variably-constant.github.io/PWRS/docs/reference/environment-variables/), [the ABI](https://variably-constant.github.io/PWRS/docs/reference/abi-reference/), [benchmarks](https://variably-constant.github.io/PWRS/docs/reference/benchmarks/).
+- **Tutorials:** [ten chapters](https://wiki.variablyconstant.com/pwrs/#tutorial) that build one module from [Getting Started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/) to [Shipping](https://wiki.variablyconstant.com/pwrs/tutorial/Shipping/); the [Hello Tour](https://wiki.variablyconstant.com/pwrs/reference/Hello-Tour/) goes through the example module command by command.
+- **How-to guides:** [write a cmdlet](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/), [return objects](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Return-Objects/), [write a provider](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Provider/), [add completers and dynamic parameters](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-Completers-And-Dynamic-Parameters/), [call .NET from Rust](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Call-DotNet-From-Rust/), [use threads](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Use-Threads/), [test a module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Test-A-Module/), [publish](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Publish/), [fix a failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/), and [the rest](https://wiki.variablyconstant.com/pwrs/#how-to).
+- **Explanation:** [Why PWRS](https://wiki.variablyconstant.com/pwrs/explanation/Why-Pwrs/), [The Bridge](https://wiki.variablyconstant.com/pwrs/explanation/The-Bridge/), [Two Hosts](https://wiki.variablyconstant.com/pwrs/explanation/Two-Hosts/), [PWRS and PyO3](https://wiki.variablyconstant.com/pwrs/explanation/Pwrs-And-PyO3/).
+- **Reference:** [attributes](https://wiki.variablyconstant.com/pwrs/reference/Attribute-Reference/), [conversions](https://wiki.variablyconstant.com/pwrs/reference/Conversions-Reference/), [the `Pipeline` API](https://wiki.variablyconstant.com/pwrs/reference/Pipeline-Reference/), [`cargo pwrs`](https://wiki.variablyconstant.com/pwrs/reference/Cargo-Pwrs-Reference/), [environment variables](https://wiki.variablyconstant.com/pwrs/reference/Environment-Variables/), [the ABI](https://wiki.variablyconstant.com/pwrs/reference/ABI-Reference/), [benchmarks](https://wiki.variablyconstant.com/pwrs/reference/Benchmarks/).
 
 ## The crates
 

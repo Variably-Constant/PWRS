@@ -10,7 +10,7 @@
 [![docs.rs](https://img.shields.io/docsrs/pwrs-build?style=flat-square)](https://docs.rs/pwrs-build)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/Variably-Constant/PWRS/blob/main/LICENSE)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [cargo pwrs reference](https://variably-constant.github.io/PWRS/docs/reference/cargo-pwrs-reference/) | [API reference](https://docs.rs/pwrs-build) | [Repository](https://github.com/Variably-Constant/PWRS)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [cargo pwrs reference](https://wiki.variablyconstant.com/pwrs/reference/Cargo-Pwrs-Reference/) | [API reference](https://docs.rs/pwrs-build) | [Repository](https://github.com/Variably-Constant/PWRS)
 
 </div>
 
@@ -33,11 +33,11 @@ No .NET SDK is involved anywhere. `Microsoft.Net.Compilers.Toolset`, the referen
 
 `csc.dll` runs inside the installed pwsh, in an assembly load context of its own. That is a separate space for loading .NET libraries, so the compiler's libraries never clash with the copy of the C# compiler that pwsh ships.
 
-`PWRS_PWSH`, `PWRS_PSHOME`, `PWRS_HOME` and `PWRS_TOOLSET` change what it finds and where it puts things; see the [environment variables reference](https://variably-constant.github.io/PWRS/docs/reference/environment-variables/).
+`PWRS_PWSH`, `PWRS_PSHOME`, `PWRS_HOME` and `PWRS_TOOLSET` change what it finds and where it puts things; see the [environment variables reference](https://wiki.variablyconstant.com/pwrs/reference/Environment-Variables/).
 
 ## Documentation
 
-- [cargo pwrs reference](https://variably-constant.github.io/PWRS/docs/reference/cargo-pwrs-reference/): the fetched toolchain, every subcommand and flag, and the module folder.
-- [Two Hosts](https://variably-constant.github.io/PWRS/docs/explanation/two-hosts/): how one build runs in PowerShell 7 and in Windows PowerShell 5.1.
+- [cargo pwrs reference](https://wiki.variablyconstant.com/pwrs/reference/Cargo-Pwrs-Reference/): the fetched toolchain, every subcommand and flag, and the module folder.
+- [Two Hosts](https://wiki.variablyconstant.com/pwrs/explanation/Two-Hosts/): how one build runs in PowerShell 7 and in Windows PowerShell 5.1.
 
 `PoWerRuSt`, `pwrs-sys`, `pwrs-macros`, `pwrs-build`, `pwrs-host` and `cargo-pwrs` are published together at one version. MIT licensed.

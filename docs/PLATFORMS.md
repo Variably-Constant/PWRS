@@ -76,7 +76,7 @@ pwsh 7.4.20 on .NET 8.0.31, 7.5.11 on .NET 9.0.20 and 7.6.6 on .NET
 10.0.12, the first two from Microsoft's release tarballs, run through
 the same `pester.ps1` `cargo pwrs test` uses. A module built by
 `cargo-pwrs` 0.2.0 or earlier does not have this property; see
-[How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/).
+[How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/).
 
 ## Linux
 
@@ -91,11 +91,11 @@ The snap runs pwsh on its base's libraries rather than the host's:
 glibc 2.35 from core22, and an ICU 70.1 of its own. Two things follow.
 The workspace's in-process test host, which starts .NET from the pwsh
 on `PATH`, has to load the snap's ICU itself, and does; see
-[How To Test A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-test-a-module/).
+[How To Test A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Test-A-Module/).
 And a module whose native library needs a newer glibc symbol than the
 snap's base provides does not load under the snap's pwsh, while it
 loads under the tarball's; see
-[How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/).
+[How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/).
 Built on this VM, whose glibc is 2.39, two examples are such modules.
 `examples/tls`'s library needs `GLIBC_2.38` for `__isoc23_sscanf` and
 `__isoc23_strtol`, which aws-lc's C code calls. `examples/hello`'s needs
@@ -106,7 +106,7 @@ cmdlets do. calc's, memfs's and file-facts's need nothing past
 `cargo pwrs` passes to cargo-zigbuild, every example's library and
 hello's helper need nothing past `GLIBC_2.34`, and every suite and both
 gates pass under the snap's pwsh; the steps are in
-[How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/).
+[How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/).
 
 ## FreeBSD
 
@@ -172,7 +172,7 @@ under Pester 6.2.0: hello's 640 tests, memfs's 90, tls's 4, file-facts's
 `cargo pwrs` builds no module for 32-bit ARM. PoWerRuSt builds for it as
 a library a Rust program depends on, and its `arm-neon` feature gives
 `pwrs::simd` NEON bodies; see
-[How To Use Instruction Sets](https://variably-constant.github.io/PWRS/docs/how-to/how-to-use-instruction-sets/#32-bit-arm).
+[How To Use Instruction Sets](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Use-Instruction-Sets/#32-bit-arm).
 `tools/arm_gate.ps1` runs on the Ubuntu VM: it builds the crate for
 `armv7-unknown-linux-musleabihf` with and without the feature, and runs
 its tests under `qemu-arm` 8.2.2 with the `max` CPU, and AArch64's
@@ -257,5 +257,5 @@ On FreeBSD, .NET can fail to read the process list while other
 processes start and end, throwing "sysctl 1 failed with 3 error" from
 `Get-Process` with a name. It is a known issue of .NET there, which PWRS
 does not hit and its suites avoid by looking processes up by id.
-[How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/#a-cmdlet-fails-at-run-time)
+[How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/#a-cmdlet-fails-at-run-time)
 describes it.

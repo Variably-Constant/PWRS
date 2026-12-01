@@ -10,7 +10,7 @@
 [![docs.rs](https://img.shields.io/docsrs/pwrs-macros?style=flat-square)](https://docs.rs/pwrs-macros)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/Variably-Constant/PWRS/blob/main/LICENSE)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [Attribute reference](https://variably-constant.github.io/PWRS/docs/reference/attribute-reference/) | [API reference](https://docs.rs/pwrs-macros) | [Repository](https://github.com/Variably-Constant/PWRS)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [Attribute reference](https://wiki.variablyconstant.com/pwrs/reference/Attribute-Reference/) | [API reference](https://docs.rs/pwrs-macros) | [Repository](https://github.com/Variably-Constant/PWRS)
 
 </div>
 
@@ -49,11 +49,11 @@ pwrs::export_module! {
 }
 ```
 
-`cargo install cargo-pwrs`, then `cargo pwrs build` turns the crate into a module folder; [Getting Started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/) walks through it.
+`cargo install cargo-pwrs`, then `cargo pwrs build` turns the crate into a module folder; [Getting Started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/) walks through it.
 
 ## Documentation
 
-- [Attribute reference](https://variably-constant.github.io/PWRS/docs/reference/attribute-reference/): every key each attribute takes, and the `export_module!` grammar.
-- [How To Write A Cmdlet](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/), [How To Return Objects](https://variably-constant.github.io/PWRS/docs/how-to/how-to-return-objects/), [How To Add Completers, Transforms And Dynamic Parameters](https://variably-constant.github.io/PWRS/docs/how-to/how-to-add-completers-and-dynamic-parameters/), [How To Write A Provider](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-provider/).
+- [Attribute reference](https://wiki.variablyconstant.com/pwrs/reference/Attribute-Reference/): every key each attribute takes, and the `export_module!` grammar.
+- [How To Write A Cmdlet](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/), [How To Return Objects](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Return-Objects/), [How To Add Completers, Transforms And Dynamic Parameters](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-Completers-And-Dynamic-Parameters/), [How To Write A Provider](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Provider/).
 
 `PoWerRuSt`, `pwrs-sys`, `pwrs-macros`, `pwrs-build`, `pwrs-host` and `cargo-pwrs` are published together at one version. MIT licensed.

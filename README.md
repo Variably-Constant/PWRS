@@ -12,7 +12,7 @@
 [![PowerShell](https://img.shields.io/badge/PowerShell-7.4%2B%20%7C%205.1-5391FE.svg?style=flat-square)](https://learn.microsoft.com/powershell/)
 [![.NET](https://img.shields.io/badge/.NET-8%2B-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [Tutorial](https://variably-constant.github.io/PWRS/docs/tutorials/) | [API reference](https://docs.rs/PoWerRuSt) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [Tutorial](https://wiki.variablyconstant.com/pwrs/#tutorial) | [API reference](https://docs.rs/PoWerRuSt) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
 
 A cmdlet is a Rust struct and its fields are the parameters, converted and validated by PowerShell's own binder before your code runs. `cargo pwrs build` turns the crate into a module folder `Import-Module` loads in PowerShell 7 from 7.4 on and in Windows PowerShell 5.1. No .NET SDK is installed anywhere: the C# compiler is fetched once and runs on the runtime pwsh already ships.
 
@@ -51,27 +51,27 @@ A cmdlet is a Rust struct and its fields are the parameters, converted and valid
 <summary><b>What you get</b></summary>
 
 - A cmdlet is a Rust struct, and PowerShell's own binder converts, validates and completes its `#[param]` fields.
-- [Port an existing Rust crate](https://variably-constant.github.io/PWRS/docs/how-to/how-to-port-a-crate/) without changing it: `examples/toml` makes the toml crate into `ConvertFrom-Toml` and `ConvertTo-Toml`.
+- [Port an existing Rust crate](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Port-A-Crate/) without changing it: `examples/toml` makes the toml crate into `ConvertFrom-Toml` and `ConvertTo-Toml`.
 - [Output classes, enums, completers, dynamic parameters and providers](#what-a-module-can-do), generated from Rust and reflected over like any SDK module.
-- [Rust work runs as a PowerShell job](https://variably-constant.github.io/PWRS/docs/how-to/how-to-run-work-as-a-job/) that `Get-Job`, `Receive-Job` and `Stop-Job` work on, and a cmdlet can take `-AsJob`.
-- [Transactions](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/#transactions): a cmdlet or a provider enlists Rust work in the current transaction, in Windows PowerShell 5.1.
-- [Wrap another command](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/#wrap-another-command), stepping it record by record as a C# wrapper does, or declare a cmdlet as a proxy of another command.
-- One native call per phase, and [zero-copy borrows](https://variably-constant.github.io/PWRS/docs/how-to/how-to-call-dotnet-from-rust/) of managed arrays in both directions.
-- [Each value has its own CLR type](https://variably-constant.github.io/PWRS/docs/reference/conversions-reference/): an `i32` arrives as a `System.Int32`, not a widened `Int64`.
+- [Rust work runs as a PowerShell job](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Run-Work-As-A-Job/) that `Get-Job`, `Receive-Job` and `Stop-Job` work on, and a cmdlet can take `-AsJob`.
+- [Transactions](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/#transactions): a cmdlet or a provider enlists Rust work in the current transaction, in Windows PowerShell 5.1.
+- [Wrap another command](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/#wrap-another-command), stepping it record by record as a C# wrapper does, or declare a cmdlet as a proxy of another command.
+- One native call per phase, and [zero-copy borrows](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Call-DotNet-From-Rust/) of managed arrays in both directions.
+- [Each value has its own CLR type](https://wiki.variablyconstant.com/pwrs/reference/Conversions-Reference/): an `i32` arrives as a `System.Int32`, not a widened `Int64`.
 - Writing to a stream off the pipeline thread is a compile error, since `Pipeline<'ps>` is `!Send`.
-- [Reload a rebuilt module in a live session](https://variably-constant.github.io/PWRS/docs/how-to/how-to-reload-a-module/), on both hosts.
-- [PowerShell 7.4 and later, and Windows PowerShell 5.1](https://variably-constant.github.io/PWRS/docs/explanation/two-hosts/), from one build on any machine, with no .NET SDK installed.
-- [Hand-written C#](https://variably-constant.github.io/PWRS/docs/how-to/how-to-add-hybrid-csharp/) under `src/csharp/` compiles into the same shell assembly.
-- [Authenticode signing](https://variably-constant.github.io/PWRS/docs/how-to/how-to-sign-a-module/) of every script and Windows executable, with a catalog, on Windows, Linux, FreeBSD or macOS.
-- `cargo pwrs build | test | publish | sign | new | merge | toolchain`, with Pester in both hosts, and [`PWRS_TRACE`](https://variably-constant.github.io/PWRS/docs/how-to/how-to-trace-a-module/) for both sides' counters in a running module and every process `cargo pwrs` starts.
+- [Reload a rebuilt module in a live session](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Reload-A-Module/), on both hosts.
+- [PowerShell 7.4 and later, and Windows PowerShell 5.1](https://wiki.variablyconstant.com/pwrs/explanation/Two-Hosts/), from one build on any machine, with no .NET SDK installed.
+- [Hand-written C#](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-Hybrid-CSharp/) under `src/csharp/` compiles into the same shell assembly.
+- [Authenticode signing](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Sign-A-Module/) of every script and Windows executable, with a catalog, on Windows, Linux, FreeBSD or macOS.
+- `cargo pwrs build | test | publish | sign | new | merge | toolchain`, with Pester in both hosts, and [`PWRS_TRACE`](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Trace-A-Module/) for both sides' counters in a running module and every process `cargo pwrs` starts.
 
 ### Beyond PyO3
 
-PyO3 has no counterpart for these, for the reasons [PWRS and PyO3](https://variably-constant.github.io/PWRS/docs/explanation/pwrs-and-pyo3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) gives:
+PyO3 has no counterpart for these, for the reasons [PWRS and PyO3](https://wiki.variablyconstant.com/pwrs/explanation/Pwrs-And-PyO3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) gives:
 
-- [Classes deriving from .NET classes, such as `System.IO.Stream`, or implementing .NET interfaces](https://variably-constant.github.io/PWRS/docs/how-to/how-to-return-objects/#a-net-base-class-and-net-interfaces), each member a Rust method, out, ref and generic ones included and the rest stubbed, so a `StreamReader` reads a Rust stream and a `Dictionary` copies a Rust `IDictionary`.
-- [.NET events on Rust classes](https://variably-constant.github.io/PWRS/docs/how-to/how-to-raise-and-handle-object-events/): a class raises its own events and its interfaces', `INotifyPropertyChanged` included, from any thread, and Rust handles any .NET object's events in the order raised.
-- [One function body compiled for each instruction-set tier and chosen at run time](https://variably-constant.github.io/PWRS/docs/how-to/how-to-use-instruction-sets/), with ready-made kernels in `pwrs::simd`, and a library compiled for instruction sets the CPU lacks refused at import, naming them.
+- [Classes deriving from .NET classes, such as `System.IO.Stream`, or implementing .NET interfaces](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Return-Objects/#a-net-base-class-and-net-interfaces), each member a Rust method, out, ref and generic ones included and the rest stubbed, so a `StreamReader` reads a Rust stream and a `Dictionary` copies a Rust `IDictionary`.
+- [.NET events on Rust classes](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Raise-And-Handle-Object-Events/): a class raises its own events and its interfaces', `INotifyPropertyChanged` included, from any thread, and Rust handles any .NET object's events in the order raised.
+- [One function body compiled for each instruction-set tier and chosen at run time](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Use-Instruction-Sets/), with ready-made kernels in `pwrs::simd`, and a library compiled for instruction sets the CPU lacks refused at import, naming them.
 
 </details>
 
@@ -91,7 +91,7 @@ crates.io already has an unrelated crate named `pwrs`, so the package is registe
 pwrs = { package = "PoWerRuSt", version = "1.1.0" }
 ```
 
-The crate and `cargo-pwrs` must be the same version. A module is built from two halves: the crate your code links, and the C# runtime `cargo-pwrs` embeds in the module folder. Updating the crate without the tool gives a module that fails to import with `pwrs_module_init failed with status 4`, and `cargo install cargo-pwrs --force` updates the tool. See [How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/).
+The crate and `cargo-pwrs` must be the same version. A module is built from two halves: the crate your code links, and the C# runtime `cargo-pwrs` embeds in the module folder. Updating the crate without the tool gives a module that fails to import with `pwrs_module_init failed with status 4`, and `cargo install cargo-pwrs --force` updates the tool. See [How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/).
 
 To work against a checkout instead, pass the dependency to the scaffold:
 
@@ -196,7 +196,7 @@ Together they are the C API PowerShell never had. Module authors need Rust and P
 | `maturin` | `cargo pwrs` |
 | embedding CPython | `pwrs-host`, which starts the pwsh runtime in-process through `hostfxr` |
 
-[PWRS and PyO3](https://variably-constant.github.io/PWRS/docs/explanation/pwrs-and-pyo3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) lists what PWRS does that PyO3 has no counterpart for, and why.
+[PWRS and PyO3](https://wiki.variablyconstant.com/pwrs/explanation/Pwrs-And-PyO3/#what-pwrs-does-that-pyo3-has-no-counterpart-for) lists what PWRS does that PyO3 has no counterpart for, and why.
 
 </details>
 
@@ -210,7 +210,7 @@ Together they are the C API PowerShell never had. Module authors need Rust and P
 
 ## What a module can do
 
-Every surface, with its Rust spelling and what the engine reflects over. The full grammar of each attribute is in the [attribute reference](https://variably-constant.github.io/PWRS/docs/reference/attribute-reference/).
+Every surface, with its Rust spelling and what the engine reflects over. The full grammar of each attribute is in the [attribute reference](https://wiki.variablyconstant.com/pwrs/reference/Attribute-Reference/).
 
 <details>
 <summary><b>Forty-four surfaces</b></summary>
@@ -231,12 +231,12 @@ Every surface, with its Rust spelling and what the engine reflects over. The ful
 | Output classes | `#[psclass(name = "Ns.Type")]`, modes `copied` (default), `proxy`, `psobject`; `native_bytes = f` on a proxy reports the native memory its value uses, and `view = method` shows it by the text a `#[psmethods]` method returns; `show = "({X}, {Y})"` on a copied class sets its `ToString()`; `columns = ["Name", ...]` makes a table of those properties its default view; `count`/`item`/`set_item`, `next`, `compare` and `equals`/`hash` name the methods behind `IReadOnlyList<T>`/`IList<T>`, `IEnumerable<T>`, `IComparable<T>` and `IEquatable<T>` on a proxy; `add`, `sub`, `mul`, `div` and `rem` name the methods behind `+`, `-`, `*`, `/` and `%` on a proxy or a copied class; `implicit` and `explicit` name the methods behind conversion operators, and `converter` the two functions behind a `PSTypeConverter`, which casts and the parameter binder call; `inheritable` unseals a class for a PowerShell class to derive from, its methods virtual; and a method may take another object of its class as `&Self`, or a `PsTask<T>` to return a `Task<T>` a Rust thread completes | a generated CLR class with typed properties, a disposable proxy over the Rust value, or a `PSObject` with a `PSTypeName`; a proxy's report reaches the garbage collector through `GC.AddMemoryPressure` |
 | Proxies as input | a `PsProxy<T>` parameter, then `with(\|v\| ...)` and `with_mut(\|v\| ...)` | declared as `T`'s class, so the binder accepts only that; the value is borrowed in place inside the object's gate |
 | Methods and constructors | `#[psmethods] impl Type { pub fn advance(&mut self, by: i64) -> PsResult<i64> }`; a `pub fn` with no receiver is static, and `new` returning `PsResult<Self>` is the constructor. A proxy class can have both; a copied class can have statics and `new`, since a copied object has no Rust value behind it | a method on the generated proxy class, or a static on the type reached as `[Ns.Type]::Name()`, or `[Ns.Type]::new(...)`; one native call with a packed argument block, an `Err` thrown as an exception. A copied class that declares `new` has no public constructor that leaves every field at zero |
-| Base classes and interfaces | `base = "System.IO.Stream"` and `implements = ["System.IFormattable"]` on a proxy `#[psclass]`; a `#[psmethods]` method marked `#[member = "Read"]` backs that member, returning a member's out arguments after its result (`Option<V>` for a `TryGetValue`), taking a ref argument as `&mut T` and a generic member's type arguments as `&[PsType]`; `stubs = ["Insert"]` names members left to throw `NotSupportedException`; `#[base(message)]` on `new`, and a method marked `#[base]`, give the base constructor its arguments | a class deriving from the .NET class and implementing the interfaces, each member declared with its own signature, read from the reference assemblies; .NET's own code takes the object as any of the type, as a `StreamReader` reads a stream or a `Dictionary` copies an `IDictionary` ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-return-objects/#a-net-base-class-and-net-interfaces)) |
+| Base classes and interfaces | `base = "System.IO.Stream"` and `implements = ["System.IFormattable"]` on a proxy `#[psclass]`; a `#[psmethods]` method marked `#[member = "Read"]` backs that member, returning a member's out arguments after its result (`Option<V>` for a `TryGetValue`), taking a ref argument as `&mut T` and a generic member's type arguments as `&[PsType]`; `stubs = ["Insert"]` names members left to throw `NotSupportedException`; `#[base(message)]` on `new`, and a method marked `#[base]`, give the base constructor its arguments | a class deriving from the .NET class and implementing the interfaces, each member declared with its own signature, read from the reference assemblies; .NET's own code takes the object as any of the type, as a `StreamReader` reads a stream or a `Dictionary` copies an `IDictionary` ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Return-Objects/#a-net-base-class-and-net-interfaces)) |
 | Enums | `#[psenum(name = "Ns.Kind")]` on a fieldless enum, or `#[psenum(clr = "System.ConsoleColor")]` to mirror one that exists | a CLR enum with `long` underneath, or the existing type itself; the binder converts names and completes members either way |
 | Completers | `#[completer(cmdlet = "Verb-Noun", parameter = "Name")]` on a `fn(&CompletionContext) -> PsResult<Vec<Completion>>` | `[ArgumentCompleter]` through an `IArgumentCompleter` |
 | Argument transformation | `#[transform(cmdlet = "Verb-Noun", parameter = "Size")]` on a `fn(&PsObject) -> PsResult<PsObject>` | `ArgumentTransformationAttribute` on the parameter, run before the argument is converted to its declared type and before validation; an `Err` is a binding failure naming the parameter |
 | Dynamic parameters | `#[dynamic_params(cmdlet = Type)]` on a `fn(&PsHashtable) -> PsResult<Vec<DynamicParam>>`; read back with `ps.parameter(name)` | `IDynamicParameters` with a `RuntimeDefinedParameterDictionary` |
-| .NET attributes | `attribute(type = "System.ObsoleteAttribute", args = ["Use Get-Greeting."])` in `#[cmdlet]`, `#[param]`, `#[psclass]` and `#[psfield]`, and a `#[psmethods]` method's own `#[attribute(...)]` | the attribute on the generated cmdlet, parameter, class, property, method or constructor, checked at build against the attribute's constructors and written for each shell whose references have it; PowerShell does with it what it does for a compiled cmdlet's, so `[Obsolete]` warns, `[ValidateDrive]` refuses a path on another drive, `[Experimental]` hides a cmdlet while its feature is off, and `[PSDefaultValue]` is help's default value ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-write-a-cmdlet/#net-attributes)) |
+| .NET attributes | `attribute(type = "System.ObsoleteAttribute", args = ["Use Get-Greeting."])` in `#[cmdlet]`, `#[param]`, `#[psclass]` and `#[psfield]`, and a `#[psmethods]` method's own `#[attribute(...)]` | the attribute on the generated cmdlet, parameter, class, property, method or constructor, checked at build against the attribute's constructors and written for each shell whose references have it; PowerShell does with it what it does for a compiled cmdlet's, so `[Obsolete]` warns, `[ValidateDrive]` refuses a path on another drive, `[Experimental]` hides a cmdlet while its feature is off, and `[PSDefaultValue]` is help's default value ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Write-A-Cmdlet/#net-attributes)) |
 | Providers | `#[provider(name, capabilities)]` on a struct implementing `Provider`: one instance per drive, made by `default_drives` or `new_drive`, mutated by the item, container, content, property and security descriptor methods, dropped by `Remove-PSDrive`; `pwrs::provider::call()` gives any method the call's `-Filter`, `-Include`, `-Exclude`, `-Force`, `-Credential` and transaction, and `expand_path` resolves wildcards for a provider that declares `ExpandWildcards` | a `NavigationCmdletProvider` with `IContentCmdletProvider`, `IPropertyCmdletProvider`, `IDynamicPropertyCmdletProvider` and `ISecurityDescriptorCmdletProvider`, each of whose drives has its own Rust instance; `New-PSDrive`, `Get-ChildItem`, `Get-Content`, `Get-ItemProperty`, `Move-Item`, `Get-Acl` and the rest work against it |
 | Lifecycle | `#[on_load]`, `#[on_import]`, `#[on_remove]` and `#[on_unload]` on a `fn() -> PsResult<()>`, named under the same keys; a `&Removal` gives an `#[on_remove]` the cause, `Remove-Module` or a closing runspace, and that runspace's `InstanceId`, which a command reads with `ps.runspace_id()` | `IModuleAssemblyInitializer` on the shell and an `OnRemove` block in the module's script, when the module declares a hook; imports are counted across runspaces, a runspace's close counts as its removal, and a reload runs the old copy's unload hook before the new copy's load hook |
 | Session state | `ps.variable(name)`, `ps.set_variable(name, value)`, `ps.resolve_path(path, literal)` | `SessionState.PSVariable`, `SessionState.Path` |
@@ -253,14 +253,14 @@ Every surface, with its Rust spelling and what the engine reflects over. The ful
 | Instruction sets | `#[pwrs::tiered]` compiles one body per x86-64 psABI level and AArch64 feature tier and runs the widest the CPU supports; `pwrs::simd` kernels, such as `bytes::find`, `ints::count_ones`, `floats::dot_f64` and `checksums::crc32c`, have a body per tier that returns the scalar form's results, a float sum in one fixed order, and with the `arm-neon` feature they run NEON on 32-bit ARM too; `pwrs::cpu::has(Isa::Avx2)` and `pwrs::cpu::arm::has(Feature::Sve)` pick a kernel at run time, and `Pwrs.Cpu.Has("avx2")` gives hand-written C# the same result; `PWRS_CPU_MAX` caps all three; a library compiled for extensions the CPU lacks refuses to import, naming them, checked through CPUID on x86-64 and through the operating system's reports on AArch64 | the runtime reads the library's `pwrs_cpu_requirements` before calling any other export |
 | Allocation | `try_reserve` and `?` for a size taken from input | a refused allocation is a `PwrsOutOfMemory` error record, and the session goes on running |
 | Parallel work | `ps.par_map(items, Order::Input, f)` runs `f` over `items`, which must be `Send`, on a pool as wide as `available_parallelism` and writes every result from the pipeline thread; `Order::AsReady` writes each as its worker finishes, and `ps.par_for_each` is the same pool for work that writes nothing. `par_map_with` and `par_for_each_with` give `f` a `Worker` for the other streams and the stop, and `ps.workers(n)?` runs at most `n` items at once. The closure cannot capture the `!Send` pipeline token, so no worker can call into PowerShell. Workers take their next item with one `fetch_add` on a shared cursor; the `parallel` feature replaces the std pool with Flynnel | nothing new: the writes are ordinary calls from the one thread allowed to make them |
-| Helper executables | `helpers = ["name"]` under `[package.metadata.pwrs]` names `[[bin]]` targets; `pwrs::helper_path("name")?` returns the path to start one from | built with the library and shipped beside it in `runtimes/<rid>/native/`; started from a copy staged for the process, so a running helper has no file in the module folder open ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-ship-a-helper-executable/)) |
-| Prebuilt native files | `[package.metadata.pwrs.native-files]` names a file by its download's address and SHA-256, with its license files; `pwrs::native_file_path("name")?` returns the path to load it from | downloaded once with curl into `<CARGO_HOME>/pwrs/downloads`, refused unless it has the pinned SHA-256, taken from its zip or tar.gz, shipped in `runtimes/<rid>/native/` with its licenses in that folder's notices, and loaded from a copy staged for the process ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-ship-a-prebuilt-native-file/)) |
-| Second libraries | `[package.metadata.pwrs.libraries]` names another `cdylib` package of the workspace and a folder; `pwrs::library_folder("folder")?` returns the path to load it from | built with the module for the same target and profile, shipped in `runtimes/<rid>/<folder>/`, its crates under the module's license check and in the notices, and loaded from a copy staged for the process ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-ship-a-second-library/)) |
-| Bundled modules | `bundled-modules = ["../other"]` under `[package.metadata.pwrs]` names other PWRS crates | each is built by the same tool for the same target and profile, `--locked`, into the bundling module's target directory, refused unless its runtime assemblies match byte for byte, copied to `<Module>/<Name>/` and imported into the session by the module's own script, reusing one the session already has; `publish` includes the folder and `merge` its runtimes ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-bundle-a-module/)) |
+| Helper executables | `helpers = ["name"]` under `[package.metadata.pwrs]` names `[[bin]]` targets; `pwrs::helper_path("name")?` returns the path to start one from | built with the library and shipped beside it in `runtimes/<rid>/native/`; started from a copy staged for the process, so a running helper has no file in the module folder open ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Ship-A-Helper-Executable/)) |
+| Prebuilt native files | `[package.metadata.pwrs.native-files]` names a file by its download's address and SHA-256, with its license files; `pwrs::native_file_path("name")?` returns the path to load it from | downloaded once with curl into `<CARGO_HOME>/pwrs/downloads`, refused unless it has the pinned SHA-256, taken from its zip or tar.gz, shipped in `runtimes/<rid>/native/` with its licenses in that folder's notices, and loaded from a copy staged for the process ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Ship-A-Prebuilt-Native-File/)) |
+| Second libraries | `[package.metadata.pwrs.libraries]` names another `cdylib` package of the workspace and a folder; `pwrs::library_folder("folder")?` returns the path to load it from | built with the module for the same target and profile, shipped in `runtimes/<rid>/<folder>/`, its crates under the module's license check and in the notices, and loaded from a copy staged for the process ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Ship-A-Second-Library/)) |
+| Bundled modules | `bundled-modules = ["../other"]` under `[package.metadata.pwrs]` names other PWRS crates | each is built by the same tool for the same target and profile, `--locked`, into the bundling module's target directory, refused unless its runtime assemblies match byte for byte, copied to `<Module>/<Name>/` and imported into the session by the module's own script, reusing one the session already has; `publish` includes the folder and `merge` its runtimes ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Bundle-A-Module/)) |
 | Help and views | doc comments on the cmdlet, its parameters, classes and fields; a `# Examples` section | MAML help under `en-US`, a table or list view per output class |
-| Hybrid C# | `.cs` files under `src/csharp/` are compiled into the shell assembly; `references = ["System.Windows.Forms"]` under `[package.metadata.pwrs]` compiles them against Windows desktop assemblies too | hand-written cmdlets beside the Rust ones, exported with them; a desktop assembly is the host's own, so off Windows a call into code using one fails naming it ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-add-hybrid-csharp/)) |
+| Hybrid C# | `.cs` files under `src/csharp/` are compiled into the shell assembly; `references = ["System.Windows.Forms"]` under `[package.metadata.pwrs]` compiles them against Windows desktop assemblies too | hand-written cmdlets beside the Rust ones, exported with them; a desktop assembly is the host's own, so off Windows a call into code using one fails naming it ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-Hybrid-CSharp/)) |
 | Publishing | `cargo pwrs publish [--dry-run]` | signed first when the crate has a signing table, then `Test-ModuleManifest`, then `Compress-PSResource` or `Publish-PSResource` with `PWRS_PSGALLERY_KEY` |
-| Signing | `[package.metadata.pwrs.signing]` names one key: a PFX, a PEM pair, the Windows store or the macOS keychain, a command, or a PKCS#11 token; `cargo pwrs sign` | an Authenticode signature on every script and Windows executable, files already validly signed left as they are, and with `catalog = true` a signed catalog over every file; made on any platform, checked by Windows ([how-to](https://variably-constant.github.io/PWRS/docs/how-to/how-to-sign-a-module/)) |
+| Signing | `[package.metadata.pwrs.signing]` names one key: a PFX, a PEM pair, the Windows store or the macOS keychain, a command, or a PKCS#11 token; `cargo pwrs sign` | an Authenticode signature on every script and Windows executable, files already validly signed left as they are, and with `catalog = true` a signed catalog over every file; made on any platform, checked by Windows ([how-to](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Sign-A-Module/)) |
 
 </details>
 
@@ -268,7 +268,7 @@ Every mechanism above but publishing and signing is exercised by the `hello` and
 
 ## Types across the boundary
 
-Parameters are converted by PowerShell's binder before Rust gets them, so a Rust field type is really a choice of CLR property type. Outputs go the other way through `IntoPs`. Every conversion, in both directions, is in the [conversions reference](https://variably-constant.github.io/PWRS/docs/reference/conversions-reference/).
+Parameters are converted by PowerShell's binder before Rust gets them, so a Rust field type is really a choice of CLR property type. Outputs go the other way through `IntoPs`. Every conversion, in both directions, is in the [conversions reference](https://wiki.variablyconstant.com/pwrs/reference/Conversions-Reference/).
 
 <details>
 <summary><b>Rust type to CLR property</b></summary>
@@ -336,7 +336,7 @@ flowchart LR
     style Native fill:#9a3412,stroke:#ea580c,color:#ffffff
 ```
 
-Each crate and assembly is listed with its role under [repository layout](#repository-layout), and [the bridge](https://variably-constant.github.io/PWRS/docs/explanation/the-bridge/) describes how the two halves call each other and what passes between them.
+Each crate and assembly is listed with its role under [repository layout](#repository-layout), and [the bridge](https://wiki.variablyconstant.com/pwrs/explanation/The-Bridge/) describes how the two halves call each other and what passes between them.
 
 <details>
 <summary><b>Rules at the boundary</b></summary>
@@ -359,7 +359,7 @@ A command-line invocation of a process-only cmdlet costs one native call after t
 - function pointers rather than delegates on .NET;
 - a check of the verbose stream before its text is built.
 
-[The call path](https://variably-constant.github.io/PWRS/docs/explanation/the-call-path/) takes each of those in turn. `PWRS_TRACE=1` prints both sides' counters and per-phase timings to stderr every 10000 events.
+[The call path](https://wiki.variablyconstant.com/pwrs/explanation/The-Call-Path/) takes each of those in turn. `PWRS_TRACE=1` prints both sides' counters and per-phase timings to stderr every 10000 events.
 
 ## Performance
 
@@ -372,7 +372,7 @@ A command-line invocation of a process-only cmdlet costs one native call after t
 
 A PWRS cmdlet costs 1.05x the hand-written C# cmdlet in the loop shape and 1.08x per pipeline record (1.04x and 1.07x on a second run), and runs 1.4x faster than the advanced function in the loop and 2.1x faster in the pipeline. Re-running a case under another name comes within 0.4% of the original in both shapes, which is the size of the run's own noise.
 
-Reproduction, controls, the per-phase breakdown and the cross-host numbers are in [`docs/PERF.md`](https://github.com/Variably-Constant/PWRS/blob/main/docs/PERF.md) and the [benchmarks page](https://variably-constant.github.io/PWRS/docs/reference/benchmarks/); the harnesses are `benches/wall_clock.ps1` and `benches/min_ab.ps1`.
+Reproduction, controls, the per-phase breakdown and the cross-host numbers are in [`docs/PERF.md`](https://github.com/Variably-Constant/PWRS/blob/main/docs/PERF.md) and the [benchmarks page](https://wiki.variablyconstant.com/pwrs/reference/Benchmarks/); the harnesses are `benches/wall_clock.ps1` and `benches/min_ab.ps1`.
 
 ## Repository layout
 
@@ -410,9 +410,9 @@ cargo run --profile test-fast -p cargo-pwrs -- pwrs test  --release --manifest-d
 
 `cargo pwrs` subcommands are `build`, `test`, `publish`, `sign`, `new`, `toolchain` and `merge`; flags are `--release`, `--debug-symbols`, `--target <triple>`, `--features` (`-F`), `--all-features`, `--package` (`-p`), `--manifest-dir`, `--dry-run`, `--folder <module dir>`, `--cpu-tiers <list>`, `--pwrs <dependency spec>`, and for `sign` and `publish` the signing settings, `--pfx` to `--signer`. A command refuses a flag it does not use. The `.csproj` files under `dotnet/` exist for editor tooling only; the modules are compiled by the fetched `csc`.
 
-A rebuild is picked up without restarting the shell: `cargo pwrs build` succeeds while a session has the module loaded, and `Import-Module <Module>.psd1 -Force` afterward runs what was just built, in PowerShell 7 and in Windows PowerShell 5.1. A changed surface gets a new shell assembly and the engine binds its cmdlets; a changed Rust body leaves the assembly in place and swaps the library underneath. Nothing is unloaded, which has costs worth knowing before relying on it: [How To Reload A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-reload-a-module/).
+A rebuild is picked up without restarting the shell: `cargo pwrs build` succeeds while a session has the module loaded, and `Import-Module <Module>.psd1 -Force` afterward runs what was just built, in PowerShell 7 and in Windows PowerShell 5.1. A changed surface gets a new shell assembly and the engine binds its cmdlets; a changed Rust body leaves the assembly in place and swaps the library underneath. Nothing is unloaded, which has costs worth knowing before relying on it: [How To Reload A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Reload-A-Module/).
 
-Every setting the tools and a running module read from the environment, all optional; the [environment variables reference](https://variably-constant.github.io/PWRS/docs/reference/environment-variables/) has each in full.
+Every setting the tools and a running module read from the environment, all optional; the [environment variables reference](https://wiki.variablyconstant.com/pwrs/reference/Environment-Variables/) has each in full.
 
 | Variable | Read by | Effect |
 |---|---|---|
@@ -438,9 +438,9 @@ Every setting the tools and a running module read from the environment, all opti
 
 ## Wiki
 
-The documentation site is at **[variably-constant.github.io/PWRS](https://variably-constant.github.io/PWRS/)**, built from [`wiki/`](https://github.com/Variably-Constant/PWRS/tree/main/wiki) by `.github/workflows/wiki-deploy.yml` on every push to main.
+The wiki is at **[wiki.variablyconstant.com/pwrs](https://wiki.variablyconstant.com/pwrs/)**, built from [`wiki/`](https://github.com/Variably-Constant/PWRS/tree/main/wiki) by the Variably Constant website's build. `.github/workflows/wiki-deploy.yml` publishes `wiki/redirects` to the wiki's old address, variably-constant.github.io/PWRS, on every push to main, so each page there sends readers to the same page on the wiki host.
 
-It is a Hugo site using the Hextra theme, organized by the Diataxis framework:
+Its pages are written for Hugo and organized by the Diataxis framework:
 
 - ten tutorial chapters that build one module from `cargo pwrs new` to a package for the PowerShell Gallery;
 - twenty-six how-to guides, each solving one task:

@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/Variably-Constant/PWRS/blob/main/LICENSE)
 [![PowerShell](https://img.shields.io/badge/PowerShell-7.4%2B%20%7C%205.1-5391FE.svg?style=flat-square)](https://learn.microsoft.com/powershell/)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [Getting started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/) | [cargo pwrs reference](https://variably-constant.github.io/PWRS/docs/reference/cargo-pwrs-reference/) | [Repository](https://github.com/Variably-Constant/PWRS) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [Getting started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/) | [cargo pwrs reference](https://wiki.variablyconstant.com/pwrs/reference/Cargo-Pwrs-Reference/) | [Repository](https://github.com/Variably-Constant/PWRS) | [Changelog](https://github.com/Variably-Constant/PWRS/blob/main/CHANGELOG.md)
 
 `cargo pwrs` turns a crate written with [PoWerRuSt](https://crates.io/crates/PoWerRuSt) into a module folder that `Import-Module` loads in PowerShell 7 from 7.4 on and in Windows PowerShell 5.1. No .NET SDK is installed anywhere: the C# compiler is fetched once into `~/.pwrs/toolchain/` and runs on the runtime pwsh already ships.
 
@@ -50,9 +50,9 @@ A module is built from two halves that must be the same version: the `PoWerRuSt`
 
 ## Documentation
 
-- [Getting Started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/): scaffold, build, test and import a module.
-- [cargo pwrs reference](https://variably-constant.github.io/PWRS/docs/reference/cargo-pwrs-reference/): every subcommand and flag, the fetched toolchain, the module folder and its manifest.
-- [How To Test A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-test-a-module/), [How To Publish](https://variably-constant.github.io/PWRS/docs/how-to/how-to-publish/), [How To Sign A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-sign-a-module/), [How To Bundle A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-bundle-a-module/), [How To Ship A Helper Executable](https://variably-constant.github.io/PWRS/docs/how-to/how-to-ship-a-helper-executable/), [How To Use Instruction Sets](https://variably-constant.github.io/PWRS/docs/how-to/how-to-use-instruction-sets/).
-- [Environment variables](https://variably-constant.github.io/PWRS/docs/reference/environment-variables/), and [How To Fix A Failure](https://variably-constant.github.io/PWRS/docs/how-to/how-to-fix-a-failure/) when something goes wrong.
+- [Getting Started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/): scaffold, build, test and import a module.
+- [cargo pwrs reference](https://wiki.variablyconstant.com/pwrs/reference/Cargo-Pwrs-Reference/): every subcommand and flag, the fetched toolchain, the module folder and its manifest.
+- [How To Test A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Test-A-Module/), [How To Publish](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Publish/), [How To Sign A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Sign-A-Module/), [How To Bundle A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Bundle-A-Module/), [How To Ship A Helper Executable](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Ship-A-Helper-Executable/), [How To Use Instruction Sets](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Use-Instruction-Sets/).
+- [Environment variables](https://wiki.variablyconstant.com/pwrs/reference/Environment-Variables/), and [How To Fix A Failure](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Fix-A-Failure/) when something goes wrong.
 
 MIT licensed.

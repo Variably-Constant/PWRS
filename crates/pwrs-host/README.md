@@ -10,7 +10,7 @@
 [![docs.rs](https://img.shields.io/docsrs/pwrs-host?style=flat-square)](https://docs.rs/pwrs-host)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/Variably-Constant/PWRS/blob/main/LICENSE)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [How To Run PowerShell In A Rust Program](https://variably-constant.github.io/PWRS/docs/how-to/how-to-run-powershell-in-a-rust-program/) | [API reference](https://docs.rs/pwrs-host) | [Repository](https://github.com/Variably-Constant/PWRS)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [How To Run PowerShell In A Rust Program](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Run-PowerShell-In-A-Rust-Program/) | [API reference](https://docs.rs/pwrs-host) | [Repository](https://github.com/Variably-Constant/PWRS)
 
 </div>
 
@@ -83,6 +83,6 @@ The first exits 0 and the second 1.
 - A Store install is hosted from a mirror under `~/.pwrs/pshome`, since other processes may read its files but not map them as executables; a snap's PowerShell is hosted once the snap's ICU is loaded.
 - `find_pshome` refuses a `PWRS_PSHOME` that has no `pwsh.dll` and hostfxr rather than passing over it, and when nothing is found lists every folder it looked in.
 
-`Session` and `build_testhost` run scripts through PWRS's own test host, as the workspace's in-process tests do; see [How To Test A Module](https://variably-constant.github.io/PWRS/docs/how-to/how-to-test-a-module/).
+`Session` and `build_testhost` run scripts through PWRS's own test host, as the workspace's in-process tests do; see [How To Test A Module](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Test-A-Module/).
 
 `PoWerRuSt`, `pwrs-sys`, `pwrs-macros`, `pwrs-build`, `pwrs-host` and `cargo-pwrs` are published together at one version. MIT licensed.

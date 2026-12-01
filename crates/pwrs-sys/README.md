@@ -10,7 +10,7 @@
 [![docs.rs](https://img.shields.io/docsrs/pwrs-sys?style=flat-square)](https://docs.rs/pwrs-sys)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/Variably-Constant/PWRS/blob/main/LICENSE)
 
-**[Documentation](https://variably-constant.github.io/PWRS/)** | [ABI reference](https://variably-constant.github.io/PWRS/docs/reference/abi-reference/) | [API reference](https://docs.rs/pwrs-sys) | [Repository](https://github.com/Variably-Constant/PWRS)
+**[Documentation](https://wiki.variablyconstant.com/pwrs/)** | [ABI reference](https://wiki.variablyconstant.com/pwrs/reference/ABI-Reference/) | [API reference](https://docs.rs/pwrs-sys) | [Repository](https://github.com/Variably-Constant/PWRS)
 
 </div>
 
@@ -25,7 +25,7 @@ You do not normally depend on this crate. Add [`PoWerRuSt`](https://crates.io/cr
 pwrs = { package = "PoWerRuSt", version = "1.1.0" }
 ```
 
-Then follow [Getting Started](https://variably-constant.github.io/PWRS/docs/tutorials/getting-started/).
+Then follow [Getting Started](https://wiki.variablyconstant.com/pwrs/tutorial/Getting-Started/).
 
 ## The table
 
@@ -33,7 +33,7 @@ The host table is append-only, behind an 8-byte header of `size` and `version`. 
 
 ## Documentation
 
-- [ABI reference](https://variably-constant.github.io/PWRS/docs/reference/abi-reference/): every status code, export, table entry, and parameter and field block.
-- [The Bridge](https://variably-constant.github.io/PWRS/docs/explanation/the-bridge/): the generated shell, the append-only table, the native exports, and the two rules at the boundary.
+- [ABI reference](https://wiki.variablyconstant.com/pwrs/reference/ABI-Reference/): every status code, export, table entry, and parameter and field block.
+- [The Bridge](https://wiki.variablyconstant.com/pwrs/explanation/The-Bridge/): the generated shell, the append-only table, the native exports, and the two rules at the boundary.
 
 `PoWerRuSt`, `pwrs-sys`, `pwrs-macros`, `pwrs-build`, `pwrs-host` and `cargo-pwrs` are published together at one version. MIT licensed.
