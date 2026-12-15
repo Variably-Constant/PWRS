@@ -16,13 +16,13 @@ Set-Content veg.txt "kale`nleek`n" -NoNewline
 
 A parameter whose field is a `Vec` takes a list. Change `path` to a `Vec<String>` and read each name in turn:
 
-```rust
+```rust,ignore
     /// The files to read. Wildcards are expanded.
     #[param(mandatory, position = 0, set = "Path", value_from_pipeline)]
     pub path: Vec<String>,
 ```
 
-```rust
+```rust,ignore
         for name in names {
             for file in ps.resolve_path(name, literal)? {
                 let lines = std::fs::read_to_string(&file)?.lines().count() as i64;
@@ -48,7 +48,7 @@ fruit.txt: 3
 
 `Get-ChildItem` writes file objects, not names. PowerShell's own file commands take them through a second parameter, `-LiteralPath`, which takes a path exactly as written, with no wildcards. FileFacts does the same:
 
-```rust
+```rust,ignore
     /// The files to read, taken exactly as written. A file piped from
     /// Get-ChildItem binds here.
     #[param(mandatory, set = "LiteralPath", literal_path)]
@@ -59,7 +59,7 @@ fruit.txt: 3
 
 `-Path` and `-LiteralPath` must not be given together, so each belongs to a parameter set of its own, named by `set`. `default_parameter_set = "Path"` in `#[cmdlet(...)]` names the set PowerShell uses when the arguments given would fit either. The body checks which one was bound:
 
-```rust
+```rust,ignore
         let literal = ps.parameter_is_bound("LiteralPath");
         let names = if literal { &self.literal_path } else { &self.path };
 ```
@@ -103,7 +103,7 @@ veg.txt: 2
 
 A `bool` field becomes a switch: a parameter that is on when it is named and off when it is not. `-Total` makes the command add up the lines and write only the sum:
 
-```rust
+```rust,ignore
     /// Write only the total number of lines, after the last file.
     #[param]
     pub total: bool,
@@ -121,7 +121,7 @@ A `bool` field becomes a switch: a parameter that is on when it is named and off
 
 `begin` and `end` do nothing unless you write them:
 
-```rust
+```rust,ignore
     fn end(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         if self.total {
             ps.write(self.sum)?;

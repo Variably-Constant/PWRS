@@ -27,7 +27,7 @@ Declare the parameter a caller will pipe with `value_from_pipeline`, or
 `value_from_pipeline_by_property_name` when it should bind from a
 property of a piped object:
 
-```rust
+```rust,ignore
 #[param(mandatory, position = 0, value_from_pipeline)]
 pub name: String,
 ```

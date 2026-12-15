@@ -110,6 +110,36 @@ Describe 'A cmdlet wrapping another command' {
     }
 }
 
+# New-RustTemporaryDirectory wraps New-TemporaryDirectory, which PowerShell
+# 7.7 added. Below 7.7 it refuses with the reason and declares none of the
+# command's parameters, as it does in Windows PowerShell 5.1.
+Describe 'A cmdlet wrapping a command only newer PowerShell has' {
+    It 'runs the command from PowerShell 7.7 and refuses with the reason before' {
+        $version = $PSVersionTable.PSVersion
+        if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            { New-RustTemporaryDirectory } | Should -Throw '*wraps New-TemporaryDirectory, which Windows PowerShell 5.1 does not have*'
+            Get-OwnParameter 'New-RustTemporaryDirectory' | Should -BeNullOrEmpty
+        }
+        elseif ($version.Major -gt 7 -or $version.Minor -ge 7) {
+            Get-OwnParameter 'New-RustTemporaryDirectory' | Should -Be (Get-OwnParameter 'New-TemporaryDirectory')
+            $made = New-RustTemporaryDirectory -Prefix pwrs-wrapped-
+            try {
+                $made | Should -BeOfType System.IO.DirectoryInfo
+                $made.Name | Should -BeLike 'pwrs-wrapped-*'
+                Test-Path -LiteralPath $made.FullName -PathType Container | Should -BeTrue
+            }
+            finally {
+                Remove-Item -LiteralPath $made.FullName -Recurse -Force
+            }
+        }
+        else {
+            $refusal = 'New-RustTemporaryDirectory wraps New-TemporaryDirectory, which PowerShell {0}.{1} does not have; PowerShell 7.7 added it' -f $version.Major, $version.Minor
+            { New-RustTemporaryDirectory } | Should -Throw "*$refusal*"
+            Get-OwnParameter 'New-RustTemporaryDirectory' | Should -BeNullOrEmpty
+        }
+    }
+}
+
 BeforeDiscovery {
     $hasArchive = [bool](Get-Command Microsoft.PowerShell.Archive\Compress-Archive -ErrorAction SilentlyContinue)
 }

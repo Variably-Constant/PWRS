@@ -17,7 +17,7 @@ The compiler cannot see this one, since `PsObject` has to be `Send`, so it is ch
 
 Some threads are meant to call into PowerShell: a driver the module starts to run scripts in a runspace it manages, calling `[powershell]::Create()`, `AddScript` and `Invoke` itself. `pwrs::attach_current_thread()` marks such a thread for as long as the guard it returns is alive, and the check lets its calls run:
 
-```rust
+```rust,ignore
 std::thread::spawn(move || -> PsResult<()> {
     let _attached = pwrs::attach_current_thread();
     let shell = PsType::from_name("System.Management.Automation.PowerShell").call_static("Create", &[])?;
@@ -36,7 +36,7 @@ The module is responsible for what those calls run and in which runspace. A work
 
 A window belongs to the thread that made it, and a COM object made in a single-threaded apartment to that apartment's thread. `pwrs::thread::enter_sta()` puts the calling thread in a single-threaded apartment for as long as the guard it returns lives: `CoInitializeEx` with `COINIT_APARTMENTTHREADED` on Windows, and `CoUninitialize` on the same thread when the guard drops. Elsewhere the guard does nothing. `pwrs::thread::apartment()` says which apartment the calling thread is in, and `None` where there is no COM.
 
-```rust
+```rust,ignore
 std::thread::spawn(move || -> PsResult<()> {
     let _sta = pwrs::thread::enter_sta()?;
     // make the window or the COM object here, use it here, release it here
@@ -50,7 +50,7 @@ The hello example's `Get-RustApartment` runs a `stream_from_worker` worker that 
 
 ## stream_from_thread
 
-```rust
+```rust,ignore
 fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     let n = self.count;
     ps.stream_from_thread(move |tx| {
@@ -71,7 +71,7 @@ Because every item is still written from the pipeline thread, this runs the work
 
 `stream_from_worker(work)` runs `work` on a new thread with a `Worker`, which the thread uses to write to the pipeline that started it. Through it the thread writes output and every other stream, and the pipeline thread writes each record on its stream in the order it was sent:
 
-```rust
+```rust,ignore
 ps.stream_from_worker(move |w: Worker<String>| {
     for (n, file) in files.iter().enumerate() {
         let step = Progress::new(1, "Hashing", format!("{} of {}", n + 1, files.len())).with_current_operation(file.display().to_string());
@@ -100,7 +100,7 @@ The pipeline thread writes the records waiting when it wakes together, and of th
 
 ## par_map and par_for_each
 
-```rust
+```rust,ignore
 fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     ps.par_map(self.paths.clone(), Order::Input, |p| checksum(&p))
 }
@@ -116,7 +116,7 @@ Workers claim their next item with one `fetch_add` on a shared cursor, so a free
 
 `par_map_with(items, order, f)` and `par_for_each_with(items, f)` pass `f` a `&Worker` as well, for the other streams and for the stop, so a long item can report what it is doing and stop once the pipeline stops:
 
-```rust
+```rust,ignore
 ps.par_for_each_with(self.files.clone(), |file, w| {
     for block in blocks(&file) {
         if w.stopping() {
@@ -134,7 +134,7 @@ Once the pipeline is stopping, neither helper starts another item, under either 
 
 `ps.workers(n)?` gives the same four helpers with at most `n` items running at once, for work that waits on disks or the network more than it computes, or that must not take the whole machine:
 
-```rust
+```rust,ignore
 ps.workers(self.threads as usize)?.par_for_each_with(self.files.clone(), |file, w| copy(&file, w))
 ```
 
@@ -156,7 +156,7 @@ Ctrl+C and runspace stops make the engine call `StopProcessing` on its own threa
 
 The join waits for the worker, so a worker that computes for a long time without sending delays a stopped pipeline until it returns. `stream_from_thread_until` also passes it a `StopSignal`, set the moment the pipeline thread stops draining, for it to check between steps:
 
-```rust
+```rust,ignore
 ps.stream_from_thread_until(move |tx, stop| {
     for chunk in input.chunks(4096) {
         if stop.is_set() {
@@ -174,4 +174,4 @@ The hello example's `Wait-RustSilence` runs a worker that sends one value and th
 
 `stream_from_worker`, `par_map` and `par_for_each` wait on their workers the same way, 50 ms at a time, so a stop is seen while no result arrives, and every `Worker` of the call reports `stopping()`. `Workers.Tests.ps1` stops `Invoke-RustParallelWork 32 -Workers 2 -SleepMs 10000` once an item has started, through `par_for_each_with` and through `par_map_with`, and checks that the stop returns within 5 seconds and that no more than the two items taken before it ever started.
 
-A module's own workers see a stop through whatever flag or channel it shares with them. A phase that itself blocks on such a channel, on a ring another process writes, or on a parked thread, wakes without polling through `ps.on_stop(waker)`. `StopProcessing` runs the waker on the engine's thread, and the waker closes, sends on or unparks whatever the phase waits on. [How To Write A Cmdlet](How-To-Write-A-Cmdlet.md#cancellation) has the rules, and the hello example's `Wait-RustStop` parks with no timeout and is woken that way.
+A module's own workers see a stop through whatever flag or channel it shares with them. A phase that itself blocks on such a channel, on a ring another process writes, or on a parked thread, wakes without polling through `ps.on_stop(waker)`. `StopProcessing` runs the waker on the engine's thread, and the waker closes, sends on or unparks whatever the phase waits on. [How To Write A Cmdlet](How-To-Write-A-Cmdlet.md#cancellation) has the rules, and the hello example's `Wait-RustStop` parks until it is woken that way, and fails if 60 seconds pass first.

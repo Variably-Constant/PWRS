@@ -13,7 +13,7 @@ cargo pwrs test --release [--manifest-dir <crate>]
 
 1. `cargo test` runs in the crate.
 2. The module is built.
-3. If the crate has a `tests/` directory, `pester.ps1` runs `Invoke-Pester -Path tests` in `pwsh`, and on Windows again in `powershell.exe`, with `PWRS_MODULE` set to the module folder. Each host prints `pwrs pester host=<version> pester=<version> passed=<n> failed=<n>` and exits with the failed count.
+3. If the crate has a `tests/` directory, `pester.ps1` runs `Invoke-Pester` on each `*.Tests.ps1` file under it in turn, printing `pwrs: Pester file <name>` before each, in `pwsh` and on Windows again in `powershell.exe`, with `PWRS_MODULE` set to the module folder. Each host prints `pwrs pester host=<version> pester=<version> passed=<n> failed=<n>`, the counts summed over its files, and exits with the failed count.
 
 The suites run under Pester 6.2.0, which `cargo pwrs test` fetches into the toolchain the first time, before anything builds, and imports in both hosts from there, so there is nothing to install and both hosts run the same Pester. `PWRS_PESTER_PATH` names another Pester module to import in its place, and with it set nothing is fetched.
 
@@ -64,7 +64,7 @@ fn writes_three_items() {
 
 `pwrs-host` starts the .NET runtime that pwsh ships, through `hostfxr`, inside the test process, and loads `Pwrs.TestHost.dll`, compiled on first use with the same fetched toolchain. It runs each session's scripts in a runspace of the thread that runs them, so tests on different threads run side by side and a session stays on the thread that started it:
 
-```rust
+```rust,ignore
 let dll = pwrs_host::build_testhost(&out_dir)?;
 let session = pwrs_host::Session::start(None, &dll)?;   // None: the pwsh on PATH
 session.import_module(&module_dir)?;

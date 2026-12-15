@@ -24,7 +24,7 @@ The scripts `cargo pwrs build` writes are UTF-8 with a byte order mark. Windows 
 
 ## The settings
 
-The settings go in the crate's `Cargo.toml`. Each names one key, in one of five ways:
+The settings go in the crate's `Cargo.toml`. Each names one key, in one of six ways:
 
 ```toml
 [package.metadata.pwrs.signing]
@@ -58,11 +58,17 @@ certificate = "signing/signer.pem"
 password-env = "TOKEN_PIN"
 ```
 
+```toml
+[package.metadata.pwrs.signing]
+artifact-signing = { endpoint = "https://eus.codesigning.azure.net", account = "contoso", profile = "contoso-public" }
+timestamp-url = "http://timestamp.acs.microsoft.com"
+```
+
 The other settings:
 
 | Setting | What it does |
 |---|---|
-| `password-env` | The name of the variable set to the PFX password, the password of an encrypted PEM key, or a token's PIN. A secret is never written in the settings. |
+| `password-env` | The name of the variable set to the PFX password, the password of an encrypted PEM key, a token's PIN, or an Artifact Signing access token. A secret is never written in the settings. |
 | `certificate` | For `command` and `pkcs11`: a PEM, DER or PKCS#7 file with the signer's certificate and the certificates to include with it. |
 | `timestamp-url` | An RFC 3161 timestamp server. Without one, each signature stops being valid when the certificate expires, and the run says so. |
 | `hash` | `sha256`, the default, `sha384` or `sha512`. |
@@ -74,6 +80,7 @@ Paths are taken from the crate's folder, and a `command` runs in that folder. Ea
 ```text
 cargo pwrs sign --pfx signer.pfx --password-env SIGNER_PFX_PASSWORD --catalog
 cargo pwrs sign --pem '["signer.pem", "signer.key"]'
+cargo pwrs sign --artifact-signing '{ endpoint = "https://eus.codesigning.azure.net", account = "contoso", profile = "contoso-public" }'
 ```
 
 A flag's paths are taken from the folder the command runs in, and a `--command` runs there.
@@ -201,11 +208,15 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
 
 `pkcs11` loads the token's PKCS#11 library, finds the token by its label and the private key by its label, and signs on the token, logged in with the PIN in the variable `password-env` names.
 
+`artifact-signing` signs through a certificate profile of Azure Artifact Signing, Microsoft's managed signing service. The service keeps the private key in a hardware security module (HSM), a device the key never leaves, and renews the profile's certificate daily, each certificate valid for three days. A run fetches the profile's current certificate chain, then sends each digest to the service and checks the signature it returns against that chain. The service gives only the signer's certificate, so the run downloads each issuer above it from the address the certificate names, up to Microsoft's root, and every signature carries that chain, as signatures made by Microsoft's SignTool plugin do. An issuer that cannot be fetched stops the run, naming its address. When the service renews the certificate during a run, the file being signed is signed again with the new chain, and its line says so.
+
+`endpoint` is the regional address of the account, such as `https://eus.codesigning.azure.net` for East US; a request to another region's endpoint is refused, usually with 403. The identity that signs needs the Artifact Signing Certificate Profile Signer role on the account. Its access token comes from the Azure CLI's sign-in, `az login`, or from the variable `password-env` names, as in a CI job that signs in another way. Because each certificate lasts three days, a signature needs a timestamp to stay valid after it; Microsoft's timestamp server is `http://timestamp.acs.microsoft.com`.
+
 Each source works on every platform but `store`, which works on Windows and macOS.
 
 ## OpenAuthenticode
 
-`signer = "openauthenticode"` signs the scripts and executables with the OpenAuthenticode module, version 0.6.3, which `cargo pwrs` fetches from the PowerShell Gallery the first time and checks against its lock afterwards. It takes the certificate from `pfx`, `pem` or `store`. It takes no other key, so `command` and `pkcs11` are refused with it. It makes no catalogs, so a catalog is made and signed by `cargo pwrs` itself, with the same certificate.
+`signer = "openauthenticode"` signs the scripts and executables with the OpenAuthenticode module, version 0.6.3, which `cargo pwrs` fetches from the PowerShell Gallery the first time and checks against its lock afterwards. It takes the certificate from `pfx`, `pem` or `store`. It takes no other key, so `command`, `pkcs11` and `artifact-signing` are refused with it. It makes no catalogs, so a catalog is made and signed by `cargo pwrs` itself, with the same certificate.
 
 ## Checking the signatures
 

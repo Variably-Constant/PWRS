@@ -9,7 +9,7 @@ Reaching any .NET object, type or script block from Rust, and borrowing managed 
 
 `PsObject` wraps a `GCHandle` to any managed object and frees the handle when it is dropped. It is `Send` and `Sync`, because a handle may be released from any thread, but its methods that call into PowerShell must run on a thread PowerShell called the module on; see [Threads](#threads) below. Clone it to get a second handle to the same object; drop it to free the handle.
 
-```rust
+```rust,ignore
 let text: PsObject = "shout".into_ps()?;
 let upper = text.call("ToUpper", &[])?;            // instance method by name
 let host = obj.get("Host")?;                       // property or field
@@ -22,7 +22,7 @@ let s = String::from_ps(&upper)?;                  // any object to string, via 
 
 ## Types, statics, constructors
 
-```rust
+```rust,ignore
 let math = PsType::from_name("System.Math");
 let abs = i64::from_ps(&math.call_static("Abs", &[(-5i64).into_ps()?])?)?;
 let uri = PsType::from_name("System.Uri").new(&["https://example.com/x".into_ps()?])?;
@@ -32,7 +32,7 @@ Type names are resolved by the engine's type resolver, so `int`, `System.IO.File
 
 Arguments that already have the parameters' types bind by .NET's own rules. When no overload takes them that way, each overload with as many parameters is tried, every argument converted as PowerShell converts a value, and the one needing the fewest conversions is called. So text works where the parameter is an enum, as in a script, and a static method's name matches without regard to case:
 
-```rust
+```rust,ignore
 let pattern = PsType::from_name("System.Management.Automation.WildcardPattern")
     .new(&["*.txt".into_ps()?, "IgnoreCase".into_ps()?])?;            // matches as -like does
 let rounded = math.call_static("round", &[2.5f64.into_ps()?, "AwayFromZero".into_ps()?])?;   // 3
@@ -40,9 +40,23 @@ let rounded = math.call_static("round", &[2.5f64.into_ps()?, "AwayFromZero".into
 
 Where two overloads need as few conversions, the one declared first is called. PowerShell makes the same choice for `[string]::Compare('a', 'A', 'Ordinal')`: the text becomes `$true` for the `bool` overload, declared before the `StringComparison` one, and the call returns 0 in both hosts.
 
+## An API only newer PowerShell has
+
+A module loads in every PowerShell 7 from 7.4, and in Windows PowerShell 5.1 unless its manifest leaves `Desktop` out. A member only a newer release has is called by name like any other, once `pwrs::engine()` says the running PowerShell has it:
+
+```rust,ignore
+let pattern = PsType::from_name("System.Management.Automation.WildcardPattern")
+    .new(&["*.log".into_ps()?, "IgnoreCase".into_ps()?])?;
+if pwrs::engine().at_least(7, 7) {
+    ps.write(pattern.call("ToRegex", &[])?)?;   // ToRegex arrived in PowerShell 7.7
+}
+```
+
+`engine()` reads the running PowerShell once per process and works on any thread. Its `version` is PowerShell's, 7.7.0 or 5.1.26100, its `edition` tells PowerShell 7 from Windows PowerShell, and its `dotnet` is the version of the .NET under it. The typed calls PWRS has for a newer release check for themselves: `Pipeline::debugger_attached` and `PsEvents::on_debug_attach` give `None` before 7.7. A cmdlet declared with [`wraps`](How-To-Write-A-Cmdlet.md#wrap-another-command) refuses, naming the release that added its command, in one that lacks it. See the [Pipeline Reference](../reference/Pipeline-Reference.md#pwrsengine-engine-edition-and-version-enginers).
+
 ## Script blocks
 
-```rust
+```rust,ignore
 #[param(mandatory)] pub script: PsScriptBlock,
 // ...
 for out in self.script.call(ps, &args)? {
@@ -54,7 +68,7 @@ for out in self.script.call(ps, &args)? {
 
 ## Commands by name
 
-```rust
+```rust,ignore
 let found = ps.invoke("Get-ChildItem", &[("Path", root.into_ps()?), ("File", true.into_ps()?)])?;
 let sorted = ps.invoke_with_input("Sort-Object", &[("Property", "Length".into_ps()?)], Some(&found.into_ps()?))?;
 ```
@@ -67,7 +81,7 @@ What the command raises is handled the way it would be had the user run it. A no
 
 A COM object made late-bound, as `New-Object -ComObject` makes one, is a `PsObject` like any other. `get`, `set` and `call` go through PowerShell's COM adapter, which reads the object's type information, and a COM collection converts to a `Vec<T>` through the `IEnumerable` its runtime callable wrapper gives. A parameterized property, such as a dictionary's `Item(key)`, is a `call`, since the adapter lists it among the object's methods. hello's `Test-RustComDictionary` makes a `Scripting.Dictionary` with `ps.invoke("New-Object", &[("ComObject", prog_id.into_ps()?)])`, or takes one passed in, and fills it:
 
-```rust
+```rust,ignore
 let dictionary = match &self.dictionary {
     Some(given) => given.clone(),
     None => new_com_object(ps, "Scripting.Dictionary")?,
@@ -114,7 +128,7 @@ A `PsString` parameter is declared `string`, so it binds as a `[string]` paramet
 
 That object can key a `ConditionalWeakTable`, a .NET table that holds no key alive: an entry goes when its string does. hello's `Measure-RustString` counts each string object it is handed in one:
 
-```rust
+```rust,ignore
 #[param(mandatory, position = 0, value_from_pipeline)]
 pub input_object: PsString,
 // ...
@@ -131,7 +145,7 @@ The same text handed in as another string object is another key, so the table kn
 
 ## Secure strings and credentials
 
-```rust
+```rust,ignore
 #[param(mandatory)] pub credential: PsCredential,
 // ...
 let password = self.credential.password.reveal()?;   // decrypts; the UTF-16 copy is zeroed afterward
@@ -146,7 +160,7 @@ let fresh = PsCredential::new("ada", "hunter2")?;     // builds a read-only Secu
 
 ## Pinned arrays
 
-```rust
+```rust,ignore
 let bytes = self.data.pin::<u8>()?;       // &[u8] over the managed byte[]
 let sum: u64 = bytes.iter().map(|&b| b as u64).sum();
 drop(bytes);                              // the pin is released here, or at the end of the phase
@@ -160,7 +174,7 @@ let out = PsObject::from_slice(&[1u32, 2, 3])?;   // a new uint[] filled through
 
 ## Rust memory as `Memory<T>`
 
-```rust
+```rust,ignore
 let mut buf = PsMemory::<u8>::zeroed(len)?;   // one allocation, zero-filled
 fill(&mut buf);                                // &mut [u8], in place
 ps.write(buf)?;                                // a Memory<byte> over that allocation
@@ -170,7 +184,7 @@ ps.write(buf)?;                                // a Memory<byte> over that alloc
 
 ## The module's own memory as `Memory<T>`
 
-```rust
+```rust,ignore
 let mapping: Arc<Mapping> = open_mapping(path)?;              // memory PWRS did not allocate
 let view = unsafe { PsMemoryView::<u8>::read_only(mapping.as_ptr(), mapping.len(), Arc::clone(&mapping)) }
     .revocable(&self.revocation);                                // optional
@@ -183,7 +197,7 @@ ps.write(view)?;                                                 // a ReadOnlyMe
 
 ## Building PSObjects by hand
 
-```rust
+```rust,ignore
 let obj = pwrs::object::new_psobject("My.Type");            // PSObject with a PSTypeName
 pwrs::object::add_note(&obj, "Name", "x".into_ps()?)?;      // a note property
 let name = pwrs::object::property(&obj, "Name")?;           // and back out by name

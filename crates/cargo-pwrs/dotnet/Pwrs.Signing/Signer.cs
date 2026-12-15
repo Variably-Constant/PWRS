@@ -14,7 +14,7 @@ namespace Pwrs.Signing
         internal string Folder = "";
         internal string Module = "";
         internal string Source = "";
-        internal string? Pfx, PemCertificate, PemKey, Store, Pkcs11Library, Pkcs11Token, Pkcs11Key;
+        internal string? Pfx, PemCertificate, PemKey, Store, Pkcs11Library, Pkcs11Token, Pkcs11Key, ArtifactEndpoint, ArtifactAccount, ArtifactProfile;
         internal string[]? Command;
         /// <summary>The folder the command runs in: the one its setting came from.</summary>
         internal string? CommandDir;
@@ -64,6 +64,12 @@ namespace Pwrs.Signing
                 s.Pkcs11Token = token.TryGetProperty("token", out var t) ? t.GetString() : null;
                 s.Pkcs11Key = token.TryGetProperty("key", out var k) ? k.GetString() : null;
             }
+            if (root.TryGetProperty("artifact-signing", out var service) && service.ValueKind == JsonValueKind.Object)
+            {
+                s.ArtifactEndpoint = service.TryGetProperty("endpoint", out var e) ? e.GetString() : null;
+                s.ArtifactAccount = service.TryGetProperty("account", out var a) ? a.GetString() : null;
+                s.ArtifactProfile = service.TryGetProperty("profile", out var p) ? p.GetString() : null;
+            }
             return s;
         }
     }
@@ -77,7 +83,7 @@ namespace Pwrs.Signing
     public sealed class Plan : IDisposable
     {
         readonly Settings _s;
-        readonly Key _key;
+        Key _key;
         readonly string _catalogPath;
 
         /// <summary>The files to sign, each by its path within the folder, with why when it is signed again.</summary>
@@ -182,17 +188,51 @@ namespace Pwrs.Signing
         {
             string full = Full(name);
             string extension = System.IO.Path.GetExtension(full).ToLowerInvariant();
-            if (Scripts.Extensions.Contains(extension))
+            string? renewed = SignRenewing(() =>
             {
-                Scripts.Sign(full, Scripts.Read(full, name), _key, _s.Hash, _s.TimestampUrl);
-            }
-            else
-            {
-                var image = Pe.Read(full, name) ?? throw new SigningException($"cannot sign {name}: it is no longer a Windows executable");
-                Pe.Sign(full, name, image, _key, _s.Hash, _s.TimestampUrl);
-            }
-            return Confirm(name, again);
+                if (Scripts.Extensions.Contains(extension))
+                {
+                    Scripts.Sign(full, Scripts.Read(full, name), _key, _s.Hash, _s.TimestampUrl);
+                }
+                else
+                {
+                    var image = Pe.Read(full, name) ?? throw new SigningException($"cannot sign {name}: it is no longer a Windows executable");
+                    Pe.Sign(full, name, image, _key, _s.Hash, _s.TimestampUrl);
+                }
+            });
+            return WithRenewal(Confirm(name, again), renewed);
         }
+
+        /// <summary>
+        /// Runs <paramref name="sign"/>; when the key's certificate was
+        /// renewed after the run loaded it, loads the key again and runs it
+        /// once more. Returns the renewal, null when there was none.
+        /// </summary>
+        string? SignRenewing(Action sign)
+        {
+            try
+            {
+                sign();
+                return null;
+            }
+            catch (Exception e) when (RenewalIn(e) is CertificateRenewedException renewal)
+            {
+                _key.Dispose();
+                _key = Key.Load(_s);
+                sign();
+                return renewal.Message;
+            }
+        }
+
+        static CertificateRenewedException? RenewalIn(Exception? e)
+        {
+            while (e != null && e is not CertificateRenewedException) e = e.InnerException;
+            return e as CertificateRenewedException;
+        }
+
+        /// <summary>A file's line, naming the renewal it was signed after when there was one.</summary>
+        static string WithRenewal(string line, string? renewed) =>
+            renewed == null ? line : $"{line}, after the profile's certificate was renewed during the run ({renewed}) and its new chain fetched";
 
         /// <summary>
         /// Checks that a file's new signature is valid, and returns its
@@ -233,10 +273,11 @@ namespace Pwrs.Signing
                 why = Catalog.Fault(_catalogPath, files, out string signer);
                 if (why == null) return $"left the catalog {name} as it is: it lists the folder's {files.Count} files as they are, signed by {signer}";
             }
-            byte[] signature = Cms.Sign(Cms.CtlOid, Catalog.List(files), false, _key, _s.Hash, _s.TimestampUrl);
+            byte[] signature = Array.Empty<byte>();
+            string? renewed = SignRenewing(() => signature = Cms.Sign(Cms.CtlOid, Catalog.List(files), false, _key, _s.Hash, _s.TimestampUrl));
             Files.Replace(_catalogPath, signature);
             if (Catalog.Fault(_catalogPath, files, out _) is string fault) throw new SigningException($"the catalog {name} was made, and {fault}");
-            return why == null ? $"made the catalog {name} over the folder's {files.Count} files" : $"made the catalog {name} again: {why}";
+            return WithRenewal(why == null ? $"made the catalog {name} over the folder's {files.Count} files" : $"made the catalog {name} again: {why}", renewed);
         }
 
         /// <summary>The signer's certificate with its key, for OpenAuthenticode.</summary>

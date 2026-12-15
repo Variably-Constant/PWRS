@@ -9,11 +9,12 @@ weight: 9
 cargo run --profile test-fast -p cargo-pwrs -- pwrs test --release --manifest-dir examples/hello
 ```
 
-Each section names the test file that covers it. All 653 tests pass in pwsh 7.6 on Windows and 652 in Windows PowerShell 5.1. On Linux, 638 pass in pwsh 7.4, 7.5 and 7.6 from one build: those that are not Windows' alone, and four that run only outside Windows. In pwsh 7.5 on FreeBSD 636 of them pass, since the pwsh built for FreeBSD has no `Start-ThreadJob` for the thread job's test, and no AArch64 list names FreeBSD for the import check's test of its own call. [`docs/PLATFORMS.md`](https://github.com/Variably-Constant/PWRS/blob/main/docs/PLATFORMS.md) records each.
+Each section names the test file that covers it. All 663 tests pass in pwsh 7.7 and 7.6 on Windows and 657 in Windows PowerShell 5.1. On Linux, 648 pass in pwsh 7.4, 7.5 and 7.7 from one build, and in 7.6: those that are not Windows' alone, and four that run only outside Windows. At the 1.1.0 release, 636 passed in pwsh 7.5 on FreeBSD, two fewer than on Linux then, since the pwsh built for FreeBSD has no `Start-ThreadJob` for the thread job's test, and no AArch64 list names FreeBSD for the import check's test of its own call. [`docs/PLATFORMS.md`](https://github.com/Variably-Constant/PWRS/blob/main/docs/PLATFORMS.md) records each.
 
 ## Get-Greeting: parameters, streams, errors, panics, cancellation
 
 ```rust
+# use pwrs::prelude::*;
 #[cmdlet(verb = "Get", noun = "Greeting", output = ["System.String"])]
 #[derive(Default)]
 pub struct GetGreeting {
@@ -50,6 +51,7 @@ What the tests in `Hello.Tests.ps1` show:
 ## Measure-RustLine: a blank line piped in
 
 ```rust
+# use pwrs::prelude::*;
 #[cmdlet(verb = "Measure", noun = "RustLine", output = ["System.String"])]
 #[derive(Default)]
 pub struct MeasureRustLine {
@@ -66,6 +68,7 @@ pub struct MeasureRustLine {
 ## Get-Person: a copied output class
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Person")]
 #[derive(Default, Clone)]
 pub struct Person {
@@ -82,6 +85,7 @@ pub struct Person {
 ## New-Counter: a proxy class
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Counter", mode = proxy)]
 #[derive(Default, Clone)]
 pub struct Counter {
@@ -93,7 +97,7 @@ pub struct Counter {
 
 The Rust value stays in Rust behind the object; each property read is one native call. `Dispose()` frees it exactly once, and `IsDisposed` reports the state. A property read after disposal returns `$null` to PowerShell: the getter throws `ObjectDisposedException`, and PowerShell's property adapter returns `$null` when a getter throws. Creating and disposing 2000 proxies in a loop is part of the test.
 
-```rust
+```rust,ignore
 #[psmethods]
 impl Counter {
     pub fn advance(&mut self, by: i64) -> PsResult<i64> { /* checked add, pushes to history */ }
@@ -131,7 +135,7 @@ collector and the finalizers and checks that the host is still running.
 
 ## Hello.Stretch: a constructor on a copied class
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Stretch")]
 pub struct Stretch {
     pub start: i64,
@@ -177,6 +181,7 @@ parameterless one.
 ## Get-Note: a psobject class
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Note", mode = psobject)]
 pub struct Note {
     pub text: String,
@@ -241,7 +246,7 @@ A `PsObject` parameter accepts anything. `self.value.type_name()` reads `GetType
 
 ## Get-RustColor and complete_color: argument completion
 
-```rust
+```rust,ignore
 #[completer(cmdlet = "Get-RustColor", parameter = "Name")]
 fn complete_color(ctx: &CompletionContext) -> PsResult<Vec<Completion>> {
     let prefix = ctx.word.to_lowercase();
@@ -253,7 +258,7 @@ fn complete_color(ctx: &CompletionContext) -> PsResult<Vec<Completion>> {
 
 ## Get-RustReading and reading_dynamic_params: dynamic parameters
 
-```rust
+```rust,ignore
 #[dynamic_params(cmdlet = GetRustReading)]
 fn reading_dynamic_params(bound: &PsHashtable) -> PsResult<Vec<DynamicParam>> {
     let kind = if bound.contains("Kind")? { String::from_ps(&bound.get("Kind")?)? } else { String::new() };
@@ -271,7 +276,7 @@ fn reading_dynamic_params(bound: &PsHashtable) -> PsResult<Vec<DynamicParam>> {
 
 ## Measure-RustTotal: begin, process, end
 
-```rust
+```rust,ignore
 impl Cmdlet for MeasureRustTotal {
     fn begin(&mut self, ps: &Pipeline<'_>) -> PsResult<()> { self.total = 0; ps.verbose("begin") }
     fn process(&mut self, _ps: &Pipeline<'_>) -> PsResult<()> { self.total += self.value; Ok(()) }
@@ -284,6 +289,7 @@ impl Cmdlet for MeasureRustTotal {
 ## Get-RustSignal, ConvertTo-RustSignal, New-RustLight: enums
 
 ```rust
+# use pwrs::prelude::*;
 #[psenum(name = "Hello.Signal")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Signal {
@@ -302,7 +308,7 @@ pub enum Signal {
 
 ## New-RustStamp, Add-RustTime, Test-RustValues, Test-RustCredential: dates, spans, GUIDs, chars, secrets
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Stamp")]
 #[derive(Default, Clone)]
 pub struct Stamp {
@@ -320,7 +326,7 @@ pub struct Stamp {
 
 ## New-RustTeam, Get-RustTeamSummary, Get-RustCounterText: classes as parameters and fields
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Team")]
 #[derive(Default, Clone)]
 pub struct Team {
@@ -342,7 +348,7 @@ pub struct Team {
 
 ## Get-RustParallel and Measure-RustParallel: the worker pool
 
-```rust
+```rust,ignore
 impl Cmdlet for GetRustParallel {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let order = if self.as_ready { Order::AsReady } else { Order::Input };
@@ -357,7 +363,7 @@ impl Cmdlet for GetRustParallel {
 
 ## Write-RustProgress, Invoke-RustWorker and Invoke-RustParallelWork: progress, workers and the stop
 
-```rust
+```rust,ignore
 impl Cmdlet for InvokeRustParallelWork {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let items: Vec<i64> = (1..=self.count).collect();
@@ -446,6 +452,7 @@ See [How To Raise Engine Events](../how-to/How-To-Raise-Engine-Events.md).
 ## Hello.Draft, Watch-RustFolder and Receive-RustTicks: object events
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(
     name = "Hello.Draft",
     mode = proxy,
@@ -470,7 +477,7 @@ $d.SetText('hello')
 Text is now hello
 ```
 
-`Watch-RustFolder` subscribes a Rust callback to a `FileSystemWatcher`'s `Created` event, makes `-Create` files, and writes each file the callback was called for, with whether it ran off the pipeline thread. `Watch-RustFolderQueue` reads the same events back through the runspace's event queue. `Receive-RustTicks` reads a draft's ticks back through the queue in the order its thread raised them. In pwsh 7.6.9 and Windows PowerShell 5.1:
+`Watch-RustFolder` subscribes a Rust callback to a `FileSystemWatcher`'s `Created` event, makes `-Create` files, and writes each file the callback was called for, with whether it ran off the pipeline thread. `Watch-RustFolderQueue` reads the same events back through the runspace's event queue. `Receive-RustTicks` reads a draft's ticks back through the queue in the order its thread raised them. Each waits at most 60 seconds for its events and then fails. In pwsh 7.6.9 and Windows PowerShell 5.1:
 
 ```text
 watched-1.txt true
@@ -619,7 +626,7 @@ ends.
 
 ## Write-RustHost: writing as Write-Host writes
 
-```rust
+```rust,ignore
 impl Cmdlet for WriteRustHost {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         ps.write_host(&self.object, self.foreground_color, self.background_color, self.no_newline)
@@ -658,6 +665,7 @@ that a transcript records each write as a line, as it records
 ## New-RustWide and Hello.Wide: more than 64 parameters, arguments and fields
 
 ```rust
+# use pwrs::prelude::*;
 macro_rules! declare_wide {
     ($($field:ident)*) => {
         #[psclass(name = "Hello.Wide")]
@@ -727,7 +735,7 @@ Off Windows the same module imports, and `Hybrid.Tests.ps1` checks there that th
 
 ## Read-RustHost: prompting at the console
 
-```rust
+```rust,ignore
 let ui = ps.host_ui()?;
 match self.kind.as_str() {
     "Line" => ps.write(ui.read_line()?),
@@ -764,7 +772,7 @@ they prompt. When its prompt gets the reply Halt,
 
 ## Get-RustComposed: running a command by name
 
-```rust
+```rust,ignore
 let results = if let Some(numbers) = &self.sort {
     ps.invoke_with_input("Sort-Object", &[], Some(&numbers.clone().into_ps()?))?
 } else {
@@ -802,7 +810,7 @@ terminating one is returned as the `Err`.
 
 ## Get-RustInvocation: where a cmdlet stands in its pipeline
 
-```rust
+```rust,ignore
 fn begin(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     let invocation = ps.invocation()?;
     let position = i64::from_ps(&invocation.get("PipelinePosition")?)?;
@@ -836,7 +844,7 @@ counted.
 
 ## Get-RustSize: changing an argument before it is bound
 
-```rust
+```rust,ignore
 #[transform(cmdlet = "Get-RustSize", parameter = "Size")]
 fn as_bytes(value: &PsObject) -> PsResult<PsObject> {
     let text = String::from_ps(value)?;
@@ -864,6 +872,7 @@ started.
 ## Get-RustInk: a CLR enum this module never declared
 
 ```rust
+# use pwrs::prelude::*;
 #[psenum(clr = "System.ConsoleColor")]
 pub enum Ink {
     Black = 0,
@@ -893,7 +902,7 @@ the type written back, the narrower variant list, and
 
 ## Get-RustLevel: a refusal in the binder's words
 
-```rust
+```rust,ignore
 fn up_to_eleven(value: &PsObject) -> PsResult<()> {
     let level = i64::from_ps(value)?;
     if (0..=11).contains(&level) {
@@ -947,7 +956,7 @@ an element that is no string.
 
 ## Measure-RustString: the caller's own string, read in place
 
-```rust
+```rust,ignore
 pub struct MeasureRustString {
     #[param(mandatory, position = 0, value_from_pipeline)]
     pub input_object: PsString,
@@ -991,7 +1000,7 @@ alive once the command has ended.
 
 ## New-RustOrderedTable: a Hashtable that keeps its order on both PowerShells
 
-```rust
+```rust,ignore
 let table = PsHashtable::ordered()?;
 for (name, value) in self.name.iter().zip(&self.value) {
     table.set(name, value.clone())?;
@@ -1024,7 +1033,7 @@ filled the same way, must answer each one alike.
 
 ## Get-RustErrorInfo: reading an error that already happened
 
-```rust
+```rust,ignore
 let record = PsErrorRecord::from_ps(&self.record)?;
 let target = if record.target.is_null() { String::new() } else { String::from_ps(&record.target)? };
 ps.write(format!("{:?}|{}|{}|{}", record.category, record.error_id, record.message, target))
@@ -1048,7 +1057,7 @@ record at all, which fails rather than reading as an empty one.
 
 ## Get-RustLifecycle: what runs at load, import, removal and unload
 
-```rust
+```rust,ignore
 #[on_load]
 fn make_registration() -> PsResult<()> {
     run_hook("load")?;
@@ -1158,7 +1167,7 @@ rebuilt copies that each releases its own; see
 
 ## New-RustReservation: an allocation that can fail
 
-```rust
+```rust,ignore
 let mut buf: Vec<u8> = Vec::new();
 buf.try_reserve_exact(self.bytes as usize)?;
 ps.write(buf.capacity() as u64)
@@ -1176,7 +1185,8 @@ output, and the next reservation in the session succeeds.
 ## Test-RustOffThread: the call a worker must not make
 
 `Test-RustOffThread` clones its `PsObject` parameter into a thread it
-starts and calls `type_name` there. `PsObject` is `Send`, so the
+starts and calls `type_name` there, waiting at most 60 seconds for the
+answers. `PsObject` is `Send`, so the
 compiler allows it, but the call would attach the thread to the .NET
 runtime and run PowerShell's member binder on a thread with no
 runspace.
@@ -1263,7 +1273,7 @@ The file also calls this machine's own query: `getauxval` on Linux,
 
 ## New-RustSeries and its stages: one object for a whole series
 
-```rust
+```rust,ignore
 #[param(mandatory, position = 0, value_from_pipeline)]
 pub series: PsProxy<Series>,
 ```
@@ -1309,7 +1319,8 @@ normally afterward. `Handles.Tests.ps1` checks all five.
 ## Wait-RustSilence: a worker that sends nothing
 
 `Wait-RustSilence` runs a worker through `stream_from_thread_until`
-that sends `started` and then nothing for `-Seconds`, checking its
+that sends `started` and then nothing for `-Seconds`, at most 60,
+checking its
 `StopSignal` every 10 ms; the cmdlet writes `finished` itself when the
 time runs out. `Handles.Tests.ps1` stops it two ways, with
 `Select-Object -First 1` downstream and with `PowerShell.Stop()` on a
@@ -1320,8 +1331,8 @@ with both words.
 ## Wait-RustStop: a call woken by its stop waker
 
 `Wait-RustStop` registers a waker with `ps.on_stop` that unparks its
-own thread, writes `started`, and parks with no timeout until
-`ps.stopping()` is true, so nothing polls the stop flag.
+own thread, writes `started`, and parks until `ps.stopping()` is true,
+so nothing polls the stop flag; after 60 seconds unstopped it fails.
 `Handles.Tests.ps1` stops it with `PowerShell.BeginStop()` on a child
 runspace and checks that the stop completes within ten seconds and
 leaves the pipeline `Stopped`.
@@ -1334,13 +1345,17 @@ same class without the report. `New-RustBallast` makes one, and
 `Set-RustBallast` takes it by type, changes what it claims through
 `with_mut`, and writes the same object on. `Measure-RustPressure` makes
 `-Count` of one or the other, `-Interval` milliseconds apart, releases
-each at once, and writes how many collections ran, of any generation and
-full, and how many values were still alive after the finalizers had run.
+each at once, and writes how many it made, how many collections ran, of
+any generation and full, and how many values were still alive after the
+finalizers had run. With `-Within`, it goes on making them for up to
+that many seconds, at most 60, while no collection has freed one of
+them.
 
 `Handles.Tests.ps1` reads the figure the object has reported to the
-garbage collector as it is made, changed and disposed, and runs 64 of each class claiming
-256 MB, 20 ms apart: collections run for the reporting ones and leave
-fewer of them alive than of the quiet ones.
+garbage collector as it is made, changed and disposed. It runs 64 of
+each class claiming 256 MB, 20 ms apart, the reporting class with
+`-Within 60`: collections run for the reporting ones and leave a smaller
+share of them alive than of the quiet ones.
 
 ## Invoke-HelloHelper, Start-HelloHelper and Stop-HelloHelper: a helper executable
 
@@ -1351,7 +1366,9 @@ with the library and ships it beside the library in
 `pwrs::helper_path("hello-helper")` returns and writes each line it
 prints. `Start-HelloHelper` leaves one waiting on its input and writes
 its process id, and `Stop-HelloHelper` closes that input, waits for the
-helper to exit, and writes what it printed.
+helper to exit, and writes what it printed. `Invoke-HelloHelper` and
+`Stop-HelloHelper` each wait at most 60 seconds for a helper to exit,
+and kill one still running then.
 
 `Helper.Tests.ps1` checks that the helper ships beside the library, that
 it runs from a copy staged for the module folder rather than from the
@@ -1402,16 +1419,81 @@ module's own library, the one file every build ships there.
 
 See [How To Ship A Prebuilt Native File](../how-to/How-To-Ship-A-Prebuilt-Native-File.md).
 
+## Get-RustEngine, New-RustTemporaryDirectory, suggest_greeting and Wait-RustDebugAttach: what a newer PowerShell has
+
+`Get-RustEngine` writes what `pwrs::engine()` reports, from which a
+module decides whether to use an API only a newer release has. In pwsh
+7.7.0:
+
+```text
+PS> Get-RustEngine
+
+Name                           Value
+----                           -----
+Version                        7.7.0
+Edition                        Core
+DotNet                         11.0.0
+AtLeast77                      True
+```
+
+In pwsh 7.6.10 it writes `7.6.10`, `Core`, `10.0.15` and `False`.
+
+`New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`, which
+PowerShell 7.7 added. In 7.7.0 `New-RustTemporaryDirectory -Prefix tour-`
+makes a folder whose name starts `tour-`. In 7.6.10 the wrapper declares
+none of the command's parameters, so `-Prefix` is not found, and the bare
+call ends with its reason:
+
+```text
+New-RustTemporaryDirectory wraps New-TemporaryDirectory, which PowerShell 7.6 does not have; PowerShell 7.7 added it
+```
+
+`suggest_greeting` is hello's `#[feedback]` provider. After
+`Get-Greetin -Name x` fails, PowerShell's `FeedbackHub` gets this from it
+in pwsh 7.7.0 and 7.6.10 alike: the header, the two actions, and the
+footer.
+
+```text
+CommandNotFound ObjectNotFound System.Management.Automation.CommandNotFoundException at C:\Projects\pwrs
+  Get-Greeting -Name World
+  Get-Help Get-Greeting # after: Get-Greetin -Name x
+The term 'Get-Greetin' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+```
+
+`Wait-RustDebugAttach` listens through `PsEvents::on_debug_attach` for
+`Debug-Runspace` to attach to its runspace, which 7.7 announces, for
+`-Milliseconds`, at most 60000. Before 7.7 it listens for nothing and
+returns at once.
+
+`Engine.Tests.ps1`, `Wrapped.Tests.ps1` and `Feedback.Tests.ps1` check
+that:
+
+- `Get-RustEngine` agrees with `$PSVersionTable` and the runtime's .NET
+  version in every host
+- `Wait-RustDebugAttach`'s callback runs when `Debug-Runspace` attaches
+  from a second runspace, `debugger_attached` reads false and then true,
+  and the event still reaches `Get-Event` unless an `-Action` takes it
+- `New-RustTemporaryDirectory` declares `New-TemporaryDirectory`'s
+  parameters and runs it in 7.7, and refuses with the reason before 7.7
+  and in Windows PowerShell
+- the provider answers a missing command and another error with what its
+  context said, gives nothing for a line about something else, and is
+  removed by `Remove-Module`
+
+See [How To Call .NET From Rust](../how-to/How-To-Call-DotNet-From-Rust.md#an-api-only-newer-powershell-has) and [How To Add A Feedback Provider](../how-to/How-To-Add-A-Feedback-Provider.md).
+
 ## The export
 
-```rust
+```rust,ignore
 pwrs::export_module! {
     name: "Hello",
     cmdlets: [GetGreeting, MeasureRustLine, GetPerson, /* ... */ SendRustEvent, GetRustApartment, NewRustByteStream, NewRustFailure, SetRustBytes, NewRustWide],
     classes: [Person, Counter, Note, /* ... */ Vector, Tally, ByteStream, Fraction, Descending, Failure, Wide],
     enums: [Signal],
     completers: [complete_color],
-    transforms: [as_bytes],
+    transforms: [as_bytes, level_word],
+    feedback: [suggest_greeting],
     dynamic_params: [GetRustReading, GetRustBlindReading],
     on_load: make_registration,
     on_import: count_import,
@@ -1420,4 +1502,4 @@ pwrs::export_module! {
 }
 ```
 
-Every cmdlet, class, enum, completer, transform and dynamic-parameter provider must be listed here; the position in each list is the id the generated C# and the Rust runtime both use. `Ink` is not listed: a `#[psenum(clr = ...)]` mirror declares no type, so it has no id.
+Every cmdlet, class, enum, completer, transform, feedback provider and dynamic-parameter provider must be listed here; the position in each list is the id the generated C# and the Rust runtime both use. `Ink` is not listed: a `#[psenum(clr = ...)]` mirror declares no type, so it has no id.

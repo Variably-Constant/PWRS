@@ -116,7 +116,7 @@ Get-Help Find-FileFactsLine -Parameter Pattern
 
 `alias` in `#[cmdlet(...)]` gives the command a second name, which the module exports with it:
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Measure", noun = "FileFactsText", default_parameter_set = "Path", output = ["FileFacts.TextFacts"], alias = ["mft"])]
 ```
 
@@ -145,6 +145,7 @@ A parameter takes aliases the same way: `#[param(alias = ["p"])]`.
 When Tab is pressed after a parameter, PowerShell gets from the command the values that could go there. A function marked `#[completer]` returns them for one parameter of one command:
 
 ```rust
+# use pwrs::prelude::*;
 /// Patterns -Pattern offers when Tab is pressed, with what each finds.
 const PATTERNS: &[(&str, &str)] = &[("'^$'", "blank lines"), ("'\\d'", "lines containing a digit"), ("'\\s+$'", "lines ending in spaces"), ("TODO", "lines containing TODO")];
 
@@ -163,7 +164,7 @@ fn complete_pattern(ctx: &CompletionContext) -> PsResult<Vec<Completion>> {
 
 `ctx.word` is what has been typed so far, `ctx.command` the command's name, and `ctx.bound` the other parameters already on the line. Each `Completion` is the text to put in, which must be valid PowerShell exactly as written, so patterns with `$` in them include their own quotes. The module lists its completers in `export_module!`, after its enums:
 
-```rust
+```rust,ignore
     completers: [complete_pattern],
 ```
 
@@ -189,7 +190,7 @@ TODO           finds lines containing TODO
 
 `-Case` makes a pattern tell capital letters from small ones. Without a pattern it would mean nothing, so `Find-FileFactsLine` has it only once `-Pattern` is given. A function marked `#[dynamic_params]` returns the parameters to add, based on the parameters already bound:
 
-```rust
+```rust,ignore
 /// Gives Find-FileFactsLine a -Case parameter once -Pattern is given:
 /// Ignore, the default, or Match, which makes the pattern tell capital
 /// letters from small ones.
@@ -205,7 +206,7 @@ fn find_line_parameters(bound: &PsHashtable) -> PsResult<Vec<DynamicParam>> {
 
 A dynamic parameter has no field of its own, so the command reads it by name:
 
-```rust
+```rust,ignore
         let case_matters = ps.parameter_is_bound("Case") && String::from_ps(&ps.parameter("Case")?)? == "Match";
         let options = if case_matters { "" } else { "(?i)" };
 ```
@@ -252,6 +253,7 @@ At line:1 char:30
 The binder converts each argument to its parameter's type. A transform runs before that, and can turn an argument into something the type accepts. `-Replace` takes a table, and this one also takes text such as `'teh=the'`:
 
 ```rust
+# use pwrs::prelude::*;
 /// Lets -Replace take text such as 'teh=the' as well as a table. Each
 /// string becomes one key and its value, in the order given; a table is
 /// passed on as it is.
@@ -307,7 +309,7 @@ At line:1 char:41
 
 `export_module!` now lists all three kinds:
 
-```rust
+```rust,ignore
     completers: [complete_pattern],
     transforms: [replace_pairs],
     dynamic_params: [FindLine],

@@ -4,6 +4,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'methods on proxy Hello.Counter' {
@@ -101,7 +102,7 @@ Describe 'methods on proxy Hello.Counter' {
             @{ Ps = $ps; Handle = $ps.BeginInvoke() }
         }
         foreach ($r in $runs) {
-            $null = $r.Ps.EndInvoke($r.Handle)
+            $null = Receive-Bounded $r.Ps $r.Handle 'a runspace advancing the shared counter'
             @($r.Ps.Streams.Error) | Should -BeNullOrEmpty
             $r.Ps.Dispose()
         }

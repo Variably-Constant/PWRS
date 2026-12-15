@@ -43,7 +43,7 @@ The full key list for `#[cmdlet]` and `#[param]` is in [Attribute Reference](Att
 
 ## The phases
 
-```rust
+```rust,ignore
 impl Cmdlet for SetThing {
     fn begin(&mut self, ps: &Pipeline<'_>) -> PsResult<()> { Ok(()) }
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> { /* per record */ Ok(()) }
@@ -58,7 +58,7 @@ impl Cmdlet for SetThing {
 
 ## Writing output
 
-```rust
+```rust,ignore
 ps.write("text")?;                 // String and &str: direct entry, no handle
 ps.write(42i64)?;                  // i64, f64, bool: direct entries
 ps.write(42i32)?;                  // a System.Int32, not a widened Int64
@@ -77,6 +77,7 @@ ps.write_enumerated(&obj)?;        // a PsObject collection, unrolled
 `supports_paging` on the cmdlet gives it the parameters PowerShell adds for paging: `-First`, `-Skip` and `-IncludeTotalCount`. The cmdlet reads them and applies them itself, so it can skip at the source rather than make records nobody reads:
 
 ```rust
+# use pwrs::prelude::*;
 #[cmdlet(verb = "Get", noun = "Page", supports_paging)]
 #[derive(Default)]
 pub struct GetPage {
@@ -105,7 +106,7 @@ impl Cmdlet for GetPage {
 
 `supports_transactions` on the cmdlet gives it `-UseTransaction` in Windows PowerShell 5.1. Called with it inside `Start-Transaction`, the cmdlet runs in that transaction, and `ps.transaction()` returns it. The cmdlet enlists its change, which lands when `Complete-Transaction` commits the transaction and is dropped when `Undo-Transaction` rolls it back. hello's `Set-RustSetting` enlists a change whose `prepare` refuses when the setting changed after the transaction set it, so the transaction rolls back rather than overwrite that change:
 
-```rust
+```rust,ignore
 struct SettingChange {
     name: String,
     value: Option<String>,
@@ -163,7 +164,7 @@ PowerShell 7 gives no compiled cmdlet `-UseTransaction`: its `CmdletAttribute` r
 
 ## Streams and progress
 
-```rust
+```rust,ignore
 ps.verbose("detail")?;
 ps.debug("more detail")?;
 ps.warning("careful")?;
@@ -182,7 +183,7 @@ somewhere only after the call reaches it. Use the macros for any
 message that is not a literal; they build the text only when the record
 will go somewhere.
 
-```rust
+```rust,ignore
 pwrs::verbose!(ps, "copying {} to {}", src, dst)?;
 pwrs::debug!(ps, "{} bytes buffered", n)?;
 pwrs::warning!(ps, "{} was skipped", name)?;
@@ -196,7 +197,7 @@ cmdlet, so `-Debug` turns the verbose stream on as well.
 
 ## Errors
 
-```rust
+```rust,ignore
 fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     if self.name.is_empty() {
         return Err(PsError::new(ErrorCategory::InvalidArgument, "EmptyName", "name is empty"));
@@ -220,7 +221,7 @@ fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
 
 With `supports_should_process` on the cmdlet:
 
-```rust
+```rust,ignore
 if ps.should_process(&self.name, "Set")? {
     // -WhatIf printed the message and returned false; -Confirm prompted the person
 }
@@ -233,7 +234,7 @@ if self.force || ps.should_continue("Overwrite?", "Set-Thing")? {
 
 ## Prompting the person
 
-```rust
+```rust,ignore
 let ui = ps.host_ui()?;
 let which = ui.prompt_for_choice("Overwrite", "The file exists.", &[("&Overwrite", "Replace it"), ("&Keep", "Leave it")], 1)?;
 let name = ui.read_line()?;
@@ -275,7 +276,7 @@ so there a script that must run unattended passes a `PSCredential`.
 
 Two things stop a cmdlet early. Ctrl+C and runspace stops make the engine call `StopProcessing` on its own thread; PWRS sets a flag the phase can poll:
 
-```rust
+```rust,ignore
 for item in big_list {
     if ps.stopping() {
         break;
@@ -288,7 +289,7 @@ A downstream command that stops the pipeline (`Select-Object -First 2`) does not
 
 A phase that blocks on something of its own, such as a channel, a ring another process writes, or a parked thread, registers a waker instead of polling. `ps.on_stop(waker)` registers a closure that `StopProcessing` runs on PowerShell's thread when the stop comes, or at once if it already came, and returns a guard that unregisters it when dropped:
 
-```rust
+```rust,ignore
 let me = std::thread::current();
 let waker = ps.on_stop(move || me.unpark())?;
 ps.write("started")?;
@@ -302,7 +303,7 @@ The waker runs at most once. It must be short and must use no PowerShell object,
 
 ## Reading session state
 
-```rust
+```rust,ignore
 let pwd = String::from_ps(&ps.variable("PWD")?)?;
 ps.set_variable("LastThing", &self.name.as_str().into_ps()?)?;
 for path in ps.resolve_path("*.txt", false)? { /* provider paths */ }
@@ -314,7 +315,7 @@ for path in ps.resolve_path("*.txt", false)? { /* provider paths */ }
 
 `ps.steppable(command, parameters)` begins another command as a `PsSteppable`, as a C# cmdlet wrapping a command does with a `SteppablePipeline`: the cmdlet passes it records from its own `process` and ends it from its own `end`, and what the command writes is the cmdlet's output and streams. Hello's `Select-RustFirst` writes the first records, through `Select-Object`:
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Select", noun = "RustFirst", output = ["System.Object"])]
 #[derive(Default)]
 pub struct SelectRustFirst {
@@ -352,6 +353,7 @@ impl Cmdlet for SelectRustFirst {
 `wraps = "Verb-Noun"` on `#[cmdlet]` makes the cmdlet a proxy of a command, as `ProxyCommand.Create` makes a proxy function: of one of PowerShell's own cmdlets, as below, or of [another module's command](#another-modules-command). The cmdlet declares every parameter the command has in the PowerShell running it, and the command's `[Cmdlet]` settings and output types. It runs the command as a steppable pipeline and passes it each record as it was piped. `impl Wrapper` gives the cmdlet steps of its own around the command, each defaulting to changing nothing: `arguments` before the command begins, `input` for each piped record, and `output` for each record the command writes. Hello's `Get-RustChildItem` adds `-Upper`:
 
 ```rust
+# use pwrs::prelude::*;
 #[cmdlet(verb = "Get", noun = "RustChildItem", wraps = "Get-ChildItem")]
 #[derive(Default)]
 pub struct GetRustChildItem {
@@ -373,13 +375,15 @@ impl Wrapper for GetRustChildItem {
 
 `impl Wrapper for GetRustProcess {}` makes a proxy that forwards everything as it is.
 
-- The declarations are copied when the module is built, from the command's own assemblies and never from a PowerShell installed on the building machine. PowerShell 7's come from its NuGet packages at the newest release of each minor version from 7.4: 7.4.22, 7.5.13 and 7.6.9, each for Windows and for Unix. Windows PowerShell's come from its own assemblies on Windows.
+- The declarations are copied when the module is built, from the command's own assemblies and never from a PowerShell installed on the building machine. PowerShell 7's come from its NuGet packages at the newest release of each minor version from 7.4: 7.4.22, 7.5.13, 7.6.10 and 7.7.0, each for Windows and for Unix. Windows PowerShell's come from its own assemblies on Windows.
 - A parameter every release declares alike is a property of the cmdlet. One a release adds, drops or declares otherwise is declared at bind time for the running release and platform, so `Join-RustPath -ChildPath b, c` works in PowerShell 7.6 and is refused in 7.5 and in Windows PowerShell, as `Join-Path`'s is. Such a parameter shows in `Get-Command -Syntax` and in completion but not in the module's help file.
+- A command the oldest releases lack runs from the first release that has it, on each platform. In an older one the cmdlet declares none of the command's parameters and refuses, naming the command and the release that added it. Hello's `New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`, which PowerShell 7.7 added. In 7.6 it fails with "New-RustTemporaryDirectory wraps New-TemporaryDirectory, which PowerShell 7.6 does not have; PowerShell 7.7 added it".
 - The command's own dynamic parameters, such as the FileSystem provider's `-File` and `-Directory`, are taken from the command at bind time and forwarded.
 - `-WhatIf`, `-Confirm`, the preference common parameters, `-ErrorVariable`, `-WarningVariable` and `-InformationVariable` go to the command, so its errors, warnings and prompts reach the caller as they do from the command run directly, as they do from a `ProxyCommand.Create` proxy.
 - `output` runs during the cmdlet's own begin, process and end, for each record as the command writes it. A non-terminating error it returns is written and the command goes on; a terminating one ends the command and the cmdlet.
 - An attribute C# cannot name, such as an internal completer, is left off, and the build prints a warning naming the command, the parameter and the attribute.
 - A wrapping cmdlet takes none of `supports_should_process`, `confirm_impact`, `default_parameter_set`, `supports_paging`, `supports_transactions`, `help_uri`, `remoting_capability`, `output` and `as_job`, which come from the command, and no `#[dynamic_params]`. A parameter of its own may not share a name or an alias with one of the command's.
+- A refusal is a terminating error with the reason as its message, so the cmdlet ends before the command would start, as it does in Windows PowerShell for a command that has none there.
 - Only Windows has Windows PowerShell's declarations. A module that targets Windows PowerShell builds elsewhere with a warning, and its wrapping cmdlets refuse to run in Windows PowerShell, naming why; a merge into the Windows build's folder leaves that build's shells as they are. A module whose `compatible-ps-editions` is `["Core"]` never reads them, and its wrapping cmdlets refuse in Windows PowerShell.
 
 #### Another module's command
@@ -404,6 +408,7 @@ impl Wrapper for GetRustChildItem {
 `validate_with` names a function that checks a parameter's argument while it is bound, a `[ValidateScript]` written in Rust:
 
 ```rust
+# use pwrs::prelude::*;
 fn even_only(value: &PsObject) -> PsResult<()> {
     let n = i64::from_ps(value)?;
     if n % 2 == 0 {
@@ -444,6 +449,7 @@ That exception is the type the error names with `with_exception`, here System.Ar
 `attribute(...)` puts any .NET attribute on the generated cmdlet or one of its parameters, and PowerShell does with it what it does with the same attribute on a compiled cmdlet. Hello's `Get-RustOldGreeting` is obsolete, and so is its `-Times`:
 
 ```rust
+# use pwrs::prelude::*;
 #[cmdlet(verb = "Get", noun = "RustOldGreeting", output = ["System.String"], attribute(type = "System.ObsoleteAttribute", args = ["Use Get-Greeting."]))]
 #[derive(Default)]
 pub struct GetRustOldGreeting {
@@ -466,7 +472,7 @@ Hello, World!
 
 `type` is the attribute class's full name, its `Attribute` suffix included. `args` are the constructor's arguments, a list or a single value, and `named(Help = "...")` sets the attribute's properties and fields by name. Each value is a Rust literal: a string, an integer, a float, `true` or `false`, a char, `null`, or a list of values. Where the constructor takes an enum, a string names its member, `"Show"` for `ExperimentAction.Show`, or several joined by commas; where it takes a `System.Type`, a string names the type. A constructor taking a `params` array takes its elements as separate arguments:
 
-```rust
+```rust,ignore
 #[param(mandatory, position = 0, attribute(type = "System.Management.Automation.ValidateDriveAttribute", args = ["Env", "Variable"]))]
 pub path: String,
 #[param(attribute(type = "System.Management.Automation.PSDefaultValueAttribute", named(Help = "Hello")))]

@@ -14,6 +14,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $manifest = Join-Path $module 'Hello.psd1'
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'a cold import from eight runspaces at once' {
@@ -37,8 +38,8 @@ Describe 'a cold import from eight runspaces at once' {
             "'REGISTRATIONS ' + @(Get-ChildItem Env: | Where-Object { `$_.Name -like 'PWRS_HELLO_LOAD_*' }).Count"
         # Encoded, since Windows PowerShell strips the double quotes inside
         # a -Command argument and the script contains some.
-        $encoded = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($script))
-        $out = @(& $hostPath -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" })
+        $encoded = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($ChildLimit + $script))
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" } } 'a child host importing the module in eight runspaces at once')
         $LASTEXITCODE | Should -Be 0
         @($out | Where-Object { $_ -like 'ERR *' }) | Should -BeNullOrEmpty
         @($out | Where-Object { $_ -eq 'OUT Hello, r1!' }).Count | Should -Be 8

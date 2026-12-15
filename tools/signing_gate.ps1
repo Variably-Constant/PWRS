@@ -23,13 +23,24 @@
 # the folders into it, and signs again: only the merged files are signed
 # that time, and the catalog is made again.
 #
+# -ArtifactSigning names an Azure Artifact Signing certificate profile, as
+# Cargo.toml writes the artifact-signing table. One more case signs
+# through it, timestamped by Microsoft's timestamp server, and the run
+# keeps the certificate that case signed with and the certificates its
+# catalog's signature carries, for -Verify. Without it the run says the
+# case is not run.
+#
 # -Verify runs on Windows and reads the cases a signing run left, on this
 # machine or another. Before the test root is trusted, every signature the
-# run made reads UnknownError, never HashMismatch. With the root in
-# LocalMachine\Root and the signers in LocalMachine\TrustedPublisher, both
-# removed again however the run ends, every signature reads Valid in pwsh
-# and in Windows PowerShell, every catalog passes Test-FileCatalog, and
-# every case imports under the AllSigned execution policy in both hosts.
+# test signers made reads UnknownError, never HashMismatch. With the root
+# in LocalMachine\Root and the signers in LocalMachine\TrustedPublisher,
+# both removed again however the run ends, every signature reads Valid in
+# pwsh and in Windows PowerShell, every catalog passes Test-FileCatalog,
+# and every case imports under the AllSigned execution policy in both
+# hosts. The artifact-signing case's signer goes into TrustedPublisher too,
+# and its chain's root into Root when Windows does not trust that chain
+# already; a certificate a store holds before the run is neither added nor
+# removed.
 [CmdletBinding()]
 param(
     [switch] $Verify,
@@ -39,6 +50,10 @@ param(
     # the pkcs11 case; the case is left out when they are not given.
     [string] $Pkcs11Library = '',
     [string] $SoftHsmUtil = '',
+    # An Azure Artifact Signing certificate profile, as Cargo.toml writes
+    # the artifact-signing table, for the artifact-signing case; the run
+    # says the case is not run when it is not given.
+    [string] $ArtifactSigning = '',
     # Signs a case from the system's store as well. On Windows the RSA
     # signer's PFX is imported into CurrentUser\My, and every certificate
     # it put there is removed again however the run ends. On macOS it goes
@@ -363,6 +378,11 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
             $caseList.Add(@{ Name = 'pkcs11-rsa'; Args = @('--pkcs11', (& $token 'gate-rsa'), '--certificate', (& $f 'rsa.pem'), '--password-env', 'PWRS_SIGNING_GATE_PIN', '--catalog', '--timestamp-url', $tsaUrl) })
             $caseList.Add(@{ Name = 'pkcs11-ecdsa'; Args = @('--pkcs11', (& $token 'gate-ecdsa'), '--certificate', (& $f 'ecdsa.pem'), '--password-env', 'PWRS_SIGNING_GATE_PIN') })
         }
+        if ($ArtifactSigning) {
+            $caseList.Add(@{ Name = 'artifact-signing'; Args = @('--artifact-signing', $ArtifactSigning, '--timestamp-url', 'http://timestamp.acs.microsoft.com', '--catalog') })
+        } else {
+            '== artifact-signing: not run; -ArtifactSigning names no profile'
+        }
 
         foreach ($case in $caseList) {
             "== $($case.Name)"
@@ -386,6 +406,17 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
             Check "$($case.Name): signing again exits 0" 0 $again.Exit
             Check "$($case.Name): signing again signs nothing" 0 @($again.Lines | Where-Object { $_ -match '^pwrs: signed ' }).Count
             Test-SignedImport $case.Name $copy
+        }
+
+        # The certificate the artifact-signing case signed with, and the
+        # certificates its catalog's signature carries, which -Verify
+        # trusts for its checks.
+        $serviceCatalog = Join-Path $Cases 'artifact-signing/Hello/Hello.cat'
+        if ($ArtifactSigning -and (Test-Path -LiteralPath $serviceCatalog)) {
+            $signature = [System.Security.Cryptography.Pkcs.SignedCms]::new()
+            $signature.Decode([System.IO.File]::ReadAllBytes($serviceCatalog))
+            [System.IO.File]::WriteAllBytes((Join-Path $Cases 'artifact-signing.cer'), $signature.SignerInfos[0].Certificate.RawData)
+            [System.IO.File]::WriteAllBytes((Join-Path $Cases 'artifact-signing-chain.p7b'), $signature.Certificates.Export('Pkcs7'))
         }
 
         "== a file changed after signing"
@@ -453,6 +484,27 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
     $rootCert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($rootFile)
     $signers = @('rsa.cer', 'ecdsa.cer' | ForEach-Object { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $Cases $_)) })
     $signerPrints = @($signers | ForEach-Object Thumbprint)
+    # The artifact-signing case's signer, when the signing run had one, and
+    # the root -Verify trusts for it: none when Windows already trusts its
+    # chain, else the self-signed certificate that chain ends in.
+    $serviceFile = Join-Path $Cases 'artifact-signing.cer'
+    $serviceSigner = $null
+    $serviceRoot = $null
+    if (Test-Path -LiteralPath $serviceFile) {
+        $serviceSigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($serviceFile)
+        $carried = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+        $carried.Import((Join-Path $Cases 'artifact-signing-chain.p7b'))
+        $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+        $chain.ChainPolicy.RevocationMode = 'NoCheck'
+        $chain.ChainPolicy.VerificationFlags = 'IgnoreNotTimeValid, IgnoreCtlNotTimeValid'
+        $chain.ChainPolicy.ExtraStore.AddRange($carried)
+        if (-not $chain.Build($serviceSigner)) {
+            $top = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+            if ($top.Subject -ne $top.Issuer) { throw "the artifact-signing case's chain ends at $($top.Subject), which is not a root: its signature carries no root, and Windows has none for it" }
+            $serviceRoot = $top
+        }
+    }
+    $runPrints = @($signerPrints) + @(if ($serviceSigner) { $serviceSigner.Thumbprint })
     $caseDirs = @(Get-ChildItem -LiteralPath $Cases -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'Hello/Hello.psd1') })
 
     # Each signed file's status in one host, as "<path> <status> <signer thumbprint>" lines.
@@ -489,6 +541,16 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
             $c = Import-Certificate -FilePath (Join-Path $Cases $name) -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
             $trusted += "Cert:\LocalMachine\TrustedPublisher\$($c.Thumbprint)"
         }
+        if ($serviceSigner -and -not (Test-Path -LiteralPath "Cert:\LocalMachine\TrustedPublisher\$($serviceSigner.Thumbprint)")) {
+            $null = Import-Certificate -FilePath $serviceFile -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+            $trusted += "Cert:\LocalMachine\TrustedPublisher\$($serviceSigner.Thumbprint)"
+        }
+        if ($serviceRoot -and -not (Test-Path -LiteralPath "Cert:\LocalMachine\Root\$($serviceRoot.Thumbprint)")) {
+            $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+            $rootStore.Open('ReadWrite')
+            try { $rootStore.Add($serviceRoot) } finally { $rootStore.Dispose() }
+            $trusted += "Cert:\LocalMachine\Root\$($serviceRoot.Thumbprint)"
+        }
         foreach ($dir in $caseDirs) {
             $folder = Join-Path $dir.FullName 'Hello'
             "== $($dir.Name)"
@@ -496,7 +558,7 @@ if ($Signature) { [System.IO.File]::WriteAllBytes($Signature, $out) } else { [Co
                 $statuses = @(Get-Statuses $folder $hostExe)
                 $bad = @($statuses | Where-Object Status -ne 'Valid' | ForEach-Object { "$($_.Path) $($_.Status)" })
                 Check "$($dir.Name) in ${hostExe}: every signature Valid" '' ($bad -join '; ')
-                Check "$($dir.Name) in ${hostExe}: files signed by the run" $true (@($statuses | Where-Object { $signerPrints -contains $_.Signer }).Count -gt 0)
+                Check "$($dir.Name) in ${hostExe}: files signed by the run" $true (@($statuses | Where-Object { $runPrints -contains $_.Signer }).Count -gt 0)
             }
             $catalog = Join-Path $folder 'Hello.cat'
             if (Test-Path $catalog) {

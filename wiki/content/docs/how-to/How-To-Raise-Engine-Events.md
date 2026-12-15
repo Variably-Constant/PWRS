@@ -9,7 +9,7 @@ Raising PowerShell engine events from Rust threads, which script receives throug
 
 `ps.events()` reads the event manager of the runspace the cmdlet runs in and returns a `PsEvents`. It is `Clone`, `Send` and `Sync`, so it moves to whatever thread does the work, which raises through it:
 
-```rust
+```rust,ignore
 fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     let events = ps.events()?;
     let files = self.files.clone();
@@ -66,7 +66,7 @@ An action runs on the thread the runspace runs its pipelines on, never on the th
 
 The event manager lives at least as long as a `PsEvents` does, so a thread the module started can raise through it after the cmdlet has returned. That is how work that finishes later can say so:
 
-```rust
+```rust,ignore
 let events = ps.events()?;
 std::thread::spawn(move || {
     let report = run_job(job);
@@ -79,6 +79,28 @@ std::thread::spawn(move || {
 No pipeline is left to take an error then, so such a thread reports a failed raise wherever the module reports its own failures. The hello example's `Send-RustEvent -DelayMs 500` raises from a thread it leaves running, and `Events.Tests.ps1` checks that `Wait-Event` receives the event and that it was generated after the command returned.
 
 A raise after the runspace was closed does not fail. In both hosts, a thread that raised after its runspace had been closed and disposed had its event added to that runspace's queue, which nothing reads, and the raise returned no error.
+
+## When a debugger attaches
+
+From PowerShell 7.7, `Debug-Runspace` raises the engine event `PowerShell.OnDebugAttach` as it attaches a debugger to a runspace, and the runspace's `IsRemoteDebuggerAttached` is true until the debugger leaves. `events.on_debug_attach(callback)` calls `callback` at each attach, and `ps.debugger_attached()` reads the flag. A cmdlet that waits for a debugger before it goes on:
+
+```rust,ignore
+let attached = Arc::new(AtomicBool::new(false));
+let (seen, me) = (attached.clone(), std::thread::current());
+let _subscription = ps.events()?.on_debug_attach(move || {
+    seen.store(true, Ordering::SeqCst);
+    me.unpark();
+})?;
+while !attached.load(Ordering::SeqCst) && !ps.stopping() {
+    std::thread::park_timeout(Duration::from_millis(100));
+}
+```
+
+The callback runs at once on the thread that raises the event, which is `Debug-Runspace`'s own pipeline thread, not this runspace's. In pwsh 7.7.0 the handler ran on the debugger's thread while the attached runspace's pipeline thread waited, so the callback reaches its cmdlet even while that cmdlet is busy in Rust. It cannot use the attached runspace's pipeline thread, so it sets a flag or signals the code that waits. PowerShell throws a handler's failure into `Debug-Runspace`, so a panic in the callback is written to standard error instead.
+
+A subscription takes the event, as an `-Action` does, and PowerShell queues only an event nothing takes. In pwsh 7.7.0, a script's `Wait-Event -SourceIdentifier PowerShell.OnDebugAttach` got nothing while a handler was subscribed. So after the callback the runtime puts the event in the runspace's queue itself, once however many modules subscribed. It leaves it out when anything else takes it, such as a `Register-EngineEvent -Action`, as PowerShell would.
+
+Before 7.7 and in Windows PowerShell no attach raises the event, so `on_debug_attach` subscribes nothing and gives `Ok(None)`, and `debugger_attached` gives `None`. The hello example's `Wait-RustDebugAttach` does this. `Engine.Tests.ps1` attaches `Debug-Runspace` to it from a second runspace in every host, and counts what `Get-Event` finds after it, with and without an `-Action` beside it.
 
 ## Apartments
 

@@ -437,6 +437,17 @@ fn declared_clr<'a>(args: &'a ParamArgs, lowered: &'a Lowered) -> Option<&'a str
     }
 }
 
+/// Whether the shell declares the parameter as one string: its declared
+/// CLR type is `string`, or it is a `PsString`, whose `PsTyped` impl
+/// gives `string` when the descriptor is built, an `Option` of one
+/// included.
+fn declares_string(args: &ParamArgs, lowered: &Lowered) -> bool {
+    match declared_clr(args, lowered) {
+        Some(clr) => matches!(clr, "string" | "System.String"),
+        None => matches!(&lowered.inner, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "PsString")),
+    }
+}
+
 /// Whether the shell declares the parameter as an array.
 fn declares_array(args: &ParamArgs, lowered: &Lowered) -> bool {
     match declared_clr(args, lowered) {
@@ -482,10 +493,10 @@ fn collect_params(fields: &mut Fields) -> Result<Vec<ParamSpec>> {
                 "#[param(allow_empty_collection)] needs a collection parameter, one that is passed as a handle (Vec<T>, or a PsObject declared as an array with clr), not one passed inline",
             ));
         }
-        if args.allow_empty_string && lowered.slot != Slot::Str16 {
+        if args.allow_empty_string && !declares_string(&args, &lowered) {
             return Err(syn::Error::new_spanned(
                 &field.ty,
-                "#[param(allow_empty_string)] needs a string parameter (String, PathBuf, or an Option of either)",
+                "#[param(allow_empty_string)] needs a string parameter (String, PathBuf, PsString, or an Option of one)",
             ));
         }
         if args.validate_length.is_some() && !matches!(declared_clr(&args, &lowered), Some("string" | "string[]" | "System.String" | "System.String[]")) {
@@ -639,6 +650,16 @@ pub fn read_expr(i: usize, l: &Lowered, block: &Ident) -> TokenStream {
         Slot::Str16 => quote!({
             let s = #block.#slot;
             ::pwrs::text::try_from_str16(s.ptr, s.len)?
+        }),
+        // A PsObject is the handle itself, so the one clone taken here is
+        // the field's, where FromPs would clone it again and drop this one.
+        Slot::Handle if matches!(&l.inner, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "PsObject")) => quote!({
+            let h = #block.#slot;
+            if h.is_null() {
+                ::pwrs::PsObject::null()
+            } else {
+                ::pwrs::PsObject::from_raw((::pwrs::host::vtable().clone_handle)(h))
+            }
         }),
         Slot::Handle => quote!({
             let h = #block.#slot;
@@ -856,6 +877,7 @@ pub fn expand_cmdlet(attr: TokenStream, mut input: ItemStruct) -> Result<TokenSt
 
         #wrapper_impl
 
+        #[doc(hidden)]
         #[repr(C)]
         #[allow(non_camel_case_types, dead_code)]
         #vis struct #block_ident {
@@ -930,7 +952,7 @@ mod tests {
 
     #[test]
     fn allow_empty_string_takes_a_string_parameter_and_refuses_any_other() {
-        for accepted in ["String", "Option<String>", "std::path::PathBuf"] {
+        for accepted in ["String", "Option<String>", "std::path::PathBuf", "PsString", "Option<PsString>", "pwrs::PsString"] {
             let specs = allow_empty_string_on(accepted).unwrap_or_else(|e| panic!("{accepted} was refused: {e}"));
             assert!(specs[0].args.allow_empty_string, "{accepted} lost the flag");
         }
@@ -1094,6 +1116,20 @@ mod tests {
         let item = syn::parse_str::<ItemStruct>(&format!("struct Page {{ {fields} }}")).expect("a struct");
         let attr: TokenStream = attr.parse().expect("tokens");
         squeezed(&expand_cmdlet(attr, item).expect("an expansion").to_string())
+    }
+
+    /// A PsObject parameter, an Option of one included, keeps the one
+    /// handle clone its read takes; any other handle type is read through
+    /// FromPs from that clone.
+    #[test]
+    fn a_psobject_parameter_keeps_the_one_clone_its_read_takes() {
+        let out = expansion(
+            "verb = \"Get\", noun = \"Page\"",
+            "#[param] pub input_object: PsObject, #[param] pub other: Option<PsObject>, #[param] pub list: Vec<String>",
+        );
+        assert_eq!(out.matches(&squeezed("(::pwrs::host::vtable().clone_handle)(h)")).count(), 3, "{out}");
+        assert!(!out.contains(&squeezed("<PsObject as ::pwrs::FromPs>::from_ps")), "{out}");
+        assert!(out.contains(&squeezed("<Vec<String> as ::pwrs::FromPs>::from_ps(&owned)")), "{out}");
     }
 
     #[test]

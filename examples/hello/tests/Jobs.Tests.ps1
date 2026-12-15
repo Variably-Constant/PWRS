@@ -12,13 +12,15 @@
 # what the job has already stored, and reports the second removal as
 # ReceiveJobAutoRemovalError for a job no adapter knows any more. A
 # RustJob's adapter answers for it until its end has been announced, so
-# both removals find it. The cases pipe a job that has just started
-# straight to Receive-Job -AutoRemoveJob, and one holds Receive-Job at that
-# moment on purpose.
+# both removals find it. The cases pipe a job that has just started to
+# Receive-Job -AutoRemoveJob, and one holds Receive-Job at that moment on
+# purpose. Each Receive-Job -Wait runs under Limit-Job, which stops a job
+# still running 60 seconds on, so the wait returns and the case fails.
 BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Removes every RustJob a case left, running or not.
     function Remove-RustJobs {
@@ -35,13 +37,13 @@ Describe 'a job a cmdlet starts with a closure' {
         $job.Command | Should -Be 'Start-RustCount'
         @(Get-Job -Name Five).Count | Should -Be 1
         @(Get-Job -Id $job.Id).Count | Should -Be 1
-        $null = Wait-Job $job -Timeout 30
+        Wait-BoundedJob $job 30 'the Five job'
         $job.State | Should -Be 'Completed'
     }
 
     It 'stores what it writes for Receive-Job, every stream with it' {
         $job = Start-RustCount 4
-        $null = Wait-Job $job -Timeout 30
+        Wait-BoundedJob $job 30 'a job counting to 4'
         $job.HasMoreData | Should -BeTrue
         $job.Verbose.Count | Should -Be 4
         $job.Warning.Count | Should -Be 1
@@ -60,7 +62,7 @@ Describe 'a job a cmdlet starts with a closure' {
         # Calc, which hello bundles, is imported first and has an adapter
         # of its own.
         $job = Start-RustCount 1 -Name Stored
-        $null = Wait-Job $job -Timeout 30
+        Wait-BoundedJob $job 30 'the Stored job'
         $manager = [runspace]::DefaultRunspace.JobManager
         $registered = $manager.GetType().GetField('_sourceAdapters', [System.Reflection.BindingFlags] 'Instance, NonPublic')
         $registered | Should -Not -BeNullOrEmpty -Because 'the case reads the job manager''s adapters from its _sourceAdapters field'
@@ -84,7 +86,7 @@ Describe 'a job a cmdlet starts with a closure' {
     It 'ends Failed with the work''s error, as a Start-Job job that throws does' {
         $rust = Start-RustCount 5 -FailAfter 2
         $compiled = Start-Job { 1; 2; throw 'failed after 2 numbers' }
-        $null = Wait-Job $rust, $compiled -Timeout 120
+        Wait-BoundedJob $rust, $compiled 60 'a Rust job and a Start-Job job that fail after 2 numbers'
         $compiled.State | Should -Be 'Failed'
         $rust.State | Should -Be $compiled.State
         $rust.JobStateInfo.Reason.Message | Should -BeLike '*failed after 2 numbers*'
@@ -98,10 +100,23 @@ Describe 'a job a cmdlet starts with a closure' {
 
     It 'is removed by Receive-Job -AutoRemoveJob, and by Remove-Job -Force while it runs' {
         $ended = Start-RustCount 3 -Name Ended
-        $null = Wait-Job $ended -Timeout 30
-        @($ended | Receive-Job -Wait -AutoRemoveJob -WarningAction SilentlyContinue) | Should -Be @(1, 2, 3)
+        Wait-BoundedJob $ended 30 'the Ended job'
+        $limit = Limit-Job $ended
+        try {
+            $written = @($ended | Receive-Job -Wait -AutoRemoveJob -WarningAction SilentlyContinue)
+        } finally {
+            Assert-JobLimit $limit 'the Ended job'
+        }
+        $written | Should -Be @(1, 2, 3)
         @(Get-Job -Name Ended -ErrorAction SilentlyContinue).Count | Should -Be 0
-        @(Start-RustCount 3 -Name Auto | Receive-Job -Wait -AutoRemoveJob -WarningAction SilentlyContinue) | Should -Be @(1, 2, 3)
+        $auto = Start-RustCount 3 -Name Auto
+        $limit = Limit-Job $auto
+        try {
+            $written = @($auto | Receive-Job -Wait -AutoRemoveJob -WarningAction SilentlyContinue)
+        } finally {
+            Assert-JobLimit $limit 'the Auto job'
+        }
+        $written | Should -Be @(1, 2, 3)
         @(Get-Job -Name Auto -ErrorAction SilentlyContinue).Count | Should -Be 0
         $running = Start-RustCount 100000 -DelayMs 20 -Name Running
         Start-Sleep -Milliseconds 100
@@ -116,29 +131,30 @@ Describe 'a job a cmdlet starts with a closure' {
         # Receive-Job holds that number until the job has ended, which is
         # the moment Receive-Job removes a job twice.
         $job = Start-RustCount 1 -DelayMs 1500 -Name Held
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        while ($job.Progress.Count -lt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 2 }
+        Wait-Until { $job.Progress.Count -ge 1 } 30 'the Held job to store its number' -Every 2
         $job.State | Should -Be 'Running'
         $id = $job.InstanceId
         $held = $false
         $removalErrors = $null
-        $written = @($job | Receive-Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue -ErrorVariable removalErrors | ForEach-Object {
-                if (-not $held) {
-                    $held = $true
-                    $limit = [DateTime]::UtcNow.AddSeconds(30)
-                    while ($job.JobStateInfo.State -eq 'Running' -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 2 }
-                }
-                $_
-            })
+        $limit = Limit-Job $job
+        try {
+            $written = @($job | Receive-Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue -ErrorVariable removalErrors | ForEach-Object {
+                    if (-not $held) {
+                        $held = $true
+                        Wait-Until { $job.JobStateInfo.State -ne 'Running' } 30 'the Held job to end' -Every 2
+                    }
+                    $_
+                })
+        } finally {
+            Assert-JobLimit $limit 'the Held job'
+        }
         $job.JobStateInfo.State | Should -Be 'Completed'
         $written | Should -Be @(1)
         @($removalErrors).Count | Should -Be 0
         @(Get-Job -Name Held -ErrorAction SilentlyContinue).Count | Should -Be 0
         # The adapter forgets the job once its end has been announced, on
         # the job's own thread, which may still be at it.
-        $limit = [DateTime]::UtcNow.AddSeconds(30)
-        while (@(Get-Job -InstanceId $id -ErrorAction SilentlyContinue).Count -gt 0 -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 2 }
-        @(Get-Job -InstanceId $id -ErrorAction SilentlyContinue).Count | Should -Be 0
+        Wait-Until { @(Get-Job -InstanceId $id -ErrorAction SilentlyContinue).Count -eq 0 } 30 'the adapter to forget the Held job' -Every 2
     }
 }
 
@@ -148,7 +164,7 @@ Describe 'a job a cmdlet starts with a JobBody type' {
     It 'runs the type''s work and stores its information records' {
         $job = Start-RustTally 1, 2, 3
         $job.Name | Should -Be 'Tally'
-        $null = Wait-Job $job -Timeout 30
+        Wait-BoundedJob $job 30 'the Tally job'
         $info = $null
         Receive-Job $job -InformationVariable info | Should -Be 6
         "$($info[0].MessageData)" | Should -Be '3 numbers'
@@ -163,7 +179,13 @@ Describe 'a cmdlet whose -AsJob it runs itself' {
         $job = Get-RustSquares 4 -AsJob
         $job | Should -BeOfType ([System.Management.Automation.Job])
         $job.Name | Should -Be 'Squares'
-        @($job | Receive-Job -Wait -AutoRemoveJob) | Should -Be @(1, 4, 9, 16)
+        $limit = Limit-Job $job
+        try {
+            $written = @($job | Receive-Job -Wait -AutoRemoveJob)
+        } finally {
+            Assert-JobLimit $limit 'the Squares job'
+        }
+        $written | Should -Be @(1, 4, 9, 16)
         (Get-Command Get-RustSquares).Parameters['AsJob'].ParameterType | Should -Be ([switch])
     }
 }
@@ -177,7 +199,13 @@ Describe 'a cmdlet whose -AsJob the runtime runs' {
         $jobs.Count | Should -Be 1
         $jobs[0].PSJobTypeName | Should -Be 'RustJob'
         $info = $null
-        @($jobs[0] | Receive-Job -Wait -AutoRemoveJob -InformationVariable info) | Should -Be @(10)
+        $limit = Limit-Job $jobs[0]
+        try {
+            $written = @($jobs[0] | Receive-Job -Wait -AutoRemoveJob -InformationVariable info)
+        } finally {
+            Assert-JobLimit $limit 'the Add-RustTotal job'
+        }
+        $written | Should -Be @(10)
         "$($info[0].MessageData)" | Should -Be '4 numbers'
     }
 
@@ -186,7 +214,12 @@ Describe 'a cmdlet whose -AsJob the runtime runs' {
         $inline = @(1, -2, 3 | Add-RustTotal -ErrorAction SilentlyContinue -ErrorVariable inlineErrors)
         $jobErrors = $null
         $job = 1, -2, 3 | Add-RustTotal -AsJob
-        $inJob = @($job | Receive-Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue -ErrorVariable jobErrors)
+        $limit = Limit-Job $job
+        try {
+            $inJob = @($job | Receive-Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue -ErrorVariable jobErrors)
+        } finally {
+            Assert-JobLimit $limit 'the Add-RustTotal job'
+        }
         $inJob | Should -Be $inline
         $inJob | Should -Be @(4)
         @($jobErrors).Count | Should -Be @($inlineErrors).Count
@@ -195,7 +228,14 @@ Describe 'a cmdlet whose -AsJob the runtime runs' {
     }
 
     It 'runs begin and end in the job when no record arrives' {
-        @(@() | Add-RustTotal -AsJob | Receive-Job -Wait -AutoRemoveJob) | Should -Be @(0)
+        $job = @() | Add-RustTotal -AsJob
+        $limit = Limit-Job $job
+        try {
+            $written = @($job | Receive-Job -Wait -AutoRemoveJob)
+        } finally {
+            Assert-JobLimit $limit 'the Add-RustTotal job given no record'
+        }
+        $written | Should -Be @(0)
     }
 
     It 'takes a proxy parameter, each record''s own object reaching the job' {
@@ -203,7 +243,7 @@ Describe 'a cmdlet whose -AsJob the runtime runs' {
         $second = [Hello.Ledger]::new()
         $first, $second, $first | Add-RustLedgerEntry -Name rent -Number 5 | Should -Be @(5, 5, 10)
         $job = $first, $second, $first | Add-RustLedgerEntry -Name rent -Number 5 -AsJob
-        $null = Wait-Job $job -Timeout 30
+        Wait-BoundedJob $job 30 'the Add-RustLedgerEntry job'
         $job.State | Should -Be 'Completed'
         @($job | Receive-Job -Wait -AutoRemoveJob) | Should -Be @(15, 10, 20)
         $first.get_Item('rent') | Should -Be 20

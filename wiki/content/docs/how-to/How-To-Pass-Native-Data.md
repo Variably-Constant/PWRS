@@ -36,7 +36,7 @@ The difference is the rows. Where the work ends in a figure, a stage that comput
 
 ## Taking the object by type
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Add", noun = "RustSeriesStep", output = ["Hello.Series"])]
 #[derive(Default)]
 pub struct AddRustSeriesStep {
@@ -88,7 +88,7 @@ Every call into a proxy's value takes the object's gate: a property read, a meth
 
 So a stage ends its borrow of the value before it writes, since a command downstream runs inside that write and may use the same object. `Expand-RustSeries` copies what it needs out of the borrow first and writes the rows from the copy:
 
-```rust
+```rust,ignore
 let series = self.series.with(Series::clone)?;
 let mut written = Ok(());
 series.run(|v| match ps.write(v) {
@@ -104,6 +104,7 @@ written
 ## Telling the garbage collector how much memory the object uses
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Ballast", mode = proxy, native_bytes = Ballast::claimed_bytes)]
 pub struct Ballast {
     /// The bytes it reports.

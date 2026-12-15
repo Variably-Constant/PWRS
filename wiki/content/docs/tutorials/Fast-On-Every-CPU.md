@@ -13,10 +13,10 @@ Rust compiles for a target, `x86_64-pc-windows-msvc` here, and by default uses o
 
 ```text
 PS> cargo pwrs build
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.42s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.51s
 pwrs: the win-x64 library is compiled to require ssse3, sse4.1, sse4.2, popcnt, avx, avx2, bmi1, bmi2, f16c, fma, lzcnt, movbe, xsave, avx512f, avx512bw, avx512cd, avx512dq, avx512vl, avx512ifma, avx512vbmi, avx512vbmi2, avx512vnni, avx512bitalg, avx512vpopcntdq, avx512bf16, gfni, vaes, vpclmulqdq, aes, pclmulqdq, sha, adx, rdrand, rdseed, sse4a, xsaveopt, xsavec, xsaves, beyond what its target assumes, and refuses to import on a CPU without them. -C target-cpu=native in RUSTFLAGS or a cargo config does this. Build with RUSTFLAGS='-C target-cpu=x86-64' for a module that loads on any x86-64 CPU, or list them under [package.metadata.pwrs] cpu-features to require them on purpose; cargo pwrs publish refuses them otherwise
 pwrs: file-facts declares no `authors`; the manifest says Author = 'pwrs', which cargo pwrs publish refuses
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
 ```
 
 On a CPU without one of them, the first such instruction raises an illegal-instruction fault and ends the session. So the import checks the CPU before any of the library's code runs, and refuses with the missing extensions named. `PWRS_CPU_MAX` shows the refusal on the build machine: it caps the tier the library may use, here at the `x86-64` baseline, and the import check honors the cap:
@@ -42,7 +42,7 @@ The rest of this chapter builds that way. The library then uses wider extensions
 
 `pwrs::simd` has ready-made SIMD kernels. Each has a body for every tier, and every body returns what the kernel's scalar form returns, for every input. `pwrs::simd::bytes::count` counts the occurrences of a byte, and `count_scalar` is its scalar form. `TextFacts::of` in `src/lib.rs` counts the line feeds with it:
 
-```rust
+```rust,ignore
     fn of(path: &str, text: &str) -> TextFacts {
         let newlines = pwrs::simd::bytes::count(text.as_bytes(), b'\n');
         let crlf = text.matches("\r\n").count();
@@ -84,11 +84,11 @@ fn characters(bytes: &[u8]) -> usize {
 
 The body is ordinary scalar Rust. Each copy is compiled with its tier's target features enabled, so the compiler may vectorize a wider tier's copy to test 16, 32 or 64 bytes per instruction. An integer count is the same in any order, so every copy returns the same count. `TextFacts` gains the property, and its default table view gains the column:
 
-```rust
+```rust,ignore
 #[psclass(name = "FileFacts.TextFacts", columns = ["Name", "Lines", "Words", "Characters", "Bytes", "LineEnding"])]
 ```
 
-```rust
+```rust,ignore
     /// How many characters it has. A character outside ASCII takes two
     /// to four bytes.
     pub characters: i64,
@@ -162,27 +162,36 @@ test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ```text
 PS> cargo pwrs test --cpu-tiers x86-64-v4,x86-64-v3,x86-64
 pwrs: file-facts declares no `authors`; the manifest says Author = 'pwrs', which cargo pwrs publish refuses
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
 pwrs: Pester in pwsh
-pwrs pester host=7.6.9 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=7.7.1 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in Windows PowerShell
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in pwsh under PWRS_CPU_MAX=x86-64-v4
-pwrs pester host=7.6.9 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=7.7.1 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in Windows PowerShell under PWRS_CPU_MAX=x86-64-v4
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in pwsh under PWRS_CPU_MAX=x86-64-v3
-pwrs pester host=7.6.9 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=7.7.1 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in Windows PowerShell under PWRS_CPU_MAX=x86-64-v3
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=27 failed=0
+pwrs: pwsh's .NET 11 JIT runs no lower than x86-64-v2, so under PWRS_CPU_MAX=x86-64 it keeps Sse3, Ssse3, Sse41, Sse42, Popcnt; the module's Rust and Pwrs.Cpu run at x86-64
 pwrs: Pester in pwsh under PWRS_CPU_MAX=x86-64
-pwrs pester host=7.6.9 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=7.7.1 pester=6.2.0 passed=27 failed=0
 pwrs: Pester in Windows PowerShell under PWRS_CPU_MAX=x86-64, Vector<T> unaccelerated
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=27 failed=0
+pwrs: Pester file FileFacts.Tests.ps1
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=27 failed=0
 pwrs: surface check: every cmdlet ran, every pipeline parameter took a record, every ShouldProcess cmdlet called should_process
 ```
 
-A tier run also limits each host's JIT to the tier, so a module's C# stays within the tier too. For pwsh it sets .NET's `DOTNET_Enable*` switches to 0 for every extension above the tier, and refuses the run if the JIT still reports one. .NET Framework 4.8, under Windows PowerShell, has no such switches and uses AVX2 for `Vector<T>` wherever the CPU has it. So below `x86-64-v3` the run sets `COMPlus_FeatureSIMD=0`, which turns off `Vector<T>` acceleration, and its line says `Vector<T> unaccelerated`.
+A tier run also limits each host's JIT to the tier, so a module's C# stays within the tier too. For pwsh it sets .NET's `DOTNET_Enable*` switches to 0 for every extension above the tier, and refuses the run if the JIT still reports one that its .NET can turn off. PowerShell 7.7 runs on .NET 11, which starts only on an `x86-64-v2` CPU and keeps that level's extensions under every switch. So under pwsh 7.7 an `x86-64` run holds the module's Rust and `Pwrs.Cpu` at `x86-64`, leaves .NET's own vectors at `x86-64-v2`, and prints a line saying so before pwsh's run. .NET Framework 4.8, under Windows PowerShell, has no such switches and uses AVX2 for `Vector<T>` wherever the CPU has it. So below `x86-64-v3` the run sets `COMPlus_FeatureSIMD=0`, which turns off `Vector<T>` acceleration, and its line says `Vector<T> unaccelerated`.
 
 A `target-cpu=native` build is refused below the build machine's own tier, so a tier run needs the portable build from the start of the chapter. On Arm, `--cpu-tiers` takes `neon` through `sve2`. To run tiers on every `cargo pwrs test` without the flag, list them as `test-cpu-tiers` under `[package.metadata.pwrs]`. Each architecture refuses the other's tier names, so this suits a crate built on one architecture.
 
@@ -196,7 +205,7 @@ The next chapter, Shipping, packages FileFacts for the PowerShell Gallery. [How 
 <summary>The files of the crate after this chapter</summary>
 
 <!-- file: src/lib.rs -->
-```rust
+```rust,ignore
 use pwrs::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

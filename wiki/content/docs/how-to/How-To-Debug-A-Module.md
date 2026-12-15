@@ -7,7 +7,7 @@ Stopping a debugger in a module's Rust code, reading values there, and finding w
 
 A module's Rust code is a library that `pwsh` or `powershell.exe` loads, so a debugger debugs the shell. The sessions below stop in [hello](../reference/Hello-Tour.md)'s `Get-Greeting`, whose `process` starts at line 41 of `examples/hello/src/lib.rs`:
 
-```rust
+```rust,ignore
 impl Cmdlet for GetGreeting {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         if self.panic {
@@ -32,10 +32,10 @@ Without `--release`, the library is built in Cargo's `dev` profile, which writes
 `Import-Module` does not load the library in the module folder. It copies the library into a folder under the temporary folder, named for the process and the module, and loads the copy. On Windows it copies the library's `.pdb` beside the copy first. The copy's name has a mark added to it, and a debugger names the library after the copy:
 
 ```text
-pwrs_example_hello_8df400e89037c83_5e7000            WinDbg, Windows
-libpwrs_example_hello.8df400d3d2d621c-2c66880.so     gdb and lldb, Linux
+pwrs_example_hello_8df5a79da0b1fe2_617a00            WinDbg, Windows
+libpwrs_example_hello.8df5a7c538fa6cf-2dcfca0.so     gdb and lldb, Linux
 libpwrs_example_hello.8df4010d23023f6-2ce5a78.so     lldb, FreeBSD
-libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib   lldb, macOS
+libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib   lldb, macOS
 ```
 
 The commands below match the library with a `*` after its name, or find it by the name of a source file, so the mark never has to be typed.
@@ -75,14 +75,14 @@ Start the shell under `cdb` with the file:
 From the library's load to the greeting, it printed:
 
 ```text
-*** WARNING: Unable to verify checksum for C:\Users\<user>\AppData\Local\Temp\pwrs-load\43036\1380658138\native\pwrs_example_hello.8df400e89037c83-5e7000\pwrs_example_hello.8df400e89037c83-5e7000.dll
-Symbols loaded for pwrs_example_hello_8df400e89037c83_5e7000
+*** WARNING: Unable to verify checksum for C:\Users\<user>\AppData\Local\Temp\pwrs-load\24300\1278202817\native\pwrs_example_hello.8df5a79da0b1fe2-617a00\pwrs_example_hello.8df5a79da0b1fe2-617a00.dll
+Symbols loaded for pwrs_example_hello_8df5a79da0b1fe2_617a00
 Child-SP          RetAddr               Call Site
-00000072`2e20d400 00007ffc`18da6c85     pwrs_example_hello_8df400e89037c83_5e7000!pwrs_example_hello::impl$0::process+0x39 [<pwrs>\examples\hello\src\lib.rs @ 42]
-00000072`2e20dcc0 00007ffc`19026c04     pwrs_example_hello_8df400e89037c83_5e7000!pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting>+0x4d5 [<pwrs>\crates\pwrs\src\cmdlet.rs @ 187]
-00000072`2e20e450 00007ffc`18fd84fe     pwrs_example_hello_8df400e89037c83_5e7000!pwrs::runtime::cmdlet_invoke::closure$0+0xe4 [<pwrs>\crates\pwrs\src\runtime.rs @ 565]
-           self = 0x000001a8`7160d780
-             ps = 0x00000072`2e20dd90
+000000a7`d694d120 00007ff9`ca4ddbf5     pwrs_example_hello_8df5a79da0b1fe2_617a00!pwrs_example_hello::impl$0::process+0x39 [<pwrs>\examples\hello\src\lib.rs @ 42]
+000000a7`d694d9e0 00007ff9`ca7da304     pwrs_example_hello_8df5a79da0b1fe2_617a00!pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting>+0x4d5 [<pwrs>\crates\pwrs\src\cmdlet.rs @ 187]
+000000a7`d694e170 00007ff9`ca78cf8e     pwrs_example_hello_8df5a79da0b1fe2_617a00!pwrs::runtime::cmdlet_invoke::closure$0+0xe4 [<pwrs>\crates\pwrs\src\runtime.rs @ 638]
+           self = 0x00000279`a45d9b40
+             ps = 0x000000a7`d694dab0
            iter = <value unavailable>
          switch = <value unavailable>
         refused = <value unavailable>
@@ -137,16 +137,16 @@ g
 ```
 
 ```text
-  0: 00007ffc`19044070 @!"pwrs_example_hello_8df400e89037c83_5e7000!std::panicking::rust_panic"
+  0: 00007ff9`ca7f7330 @!"pwrs_example_hello_8df5a79da0b1fe2_617a00!std::panicking::rust_panic"
 Child-SP          RetAddr               Call Site
-0000006e`0db0d088 00007ffc`19052fce     pwrs_example_hello_8df400e89037c83_5e7000!std::panicking::rust_panic [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 886]
-0000006e`0db0d090 00007ffc`19043c2e     pwrs_example_hello_8df400e89037c83_5e7000!std::panicking::panic_with_hook+0x11a [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 840]
-0000006e`0db0d140 00007ffc`190422cf     pwrs_example_hello_8df400e89037c83_5e7000!std::panicking::panic_handler::closure$0+0x4e [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 688]
-0000006e`0db0d1a0 00007ffc`190442ce     pwrs_example_hello_8df400e89037c83_5e7000!std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::closure_env$0,never$>+0xf [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\sys\backtrace.rs @ 185]
-0000006e`0db0d1d0 00007ffc`19073d6d     pwrs_example_hello_8df400e89037c83_5e7000!std::panicking::panic_handler+0x1e [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 679]
-0000006e`0db0d220 00007ffc`18eb01e9     pwrs_example_hello_8df400e89037c83_5e7000!core::panicking::panic_fmt+0x2d [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\core\src\panicking.rs @ 80]
-0000006e`0db0d280 00007ffc`18da6c85     pwrs_example_hello_8df400e89037c83_5e7000!pwrs_example_hello::impl$0::process+0x99 [<pwrs>\examples\hello\src\lib.rs @ 43]
-0000006e`0db0db40 00007ffc`19026c04     pwrs_example_hello_8df400e89037c83_5e7000!pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting>+0x4d5 [<pwrs>\crates\pwrs\src\cmdlet.rs @ 187]
+00000092`c600cee8 00007ff9`ca8058ee     pwrs_example_hello_8df5a79da0b1fe2_617a00!std::panicking::rust_panic [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 886]
+00000092`c600cef0 00007ff9`ca7f6eee     pwrs_example_hello_8df5a79da0b1fe2_617a00!std::panicking::panic_with_hook+0x11a [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 840]
+00000092`c600cfa0 00007ff9`ca7f558f     pwrs_example_hello_8df5a79da0b1fe2_617a00!std::panicking::panic_handler::closure$0+0x4e [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 688]
+00000092`c600d000 00007ff9`ca7f758e     pwrs_example_hello_8df5a79da0b1fe2_617a00!std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::closure_env$0,never$>+0xf [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\sys\backtrace.rs @ 185]
+00000092`c600d030 00007ff9`ca82602d     pwrs_example_hello_8df5a79da0b1fe2_617a00!std::panicking::panic_handler+0x1e [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\std\src\panicking.rs @ 679]
+00000092`c600d080 00007ff9`ca4376c9     pwrs_example_hello_8df5a79da0b1fe2_617a00!core::panicking::panic_fmt+0x2d [/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library\core\src\panicking.rs @ 80]
+00000092`c600d0e0 00007ff9`ca4ddbf5     pwrs_example_hello_8df5a79da0b1fe2_617a00!pwrs_example_hello::impl$0::process+0x99 [<pwrs>\examples\hello\src\lib.rs @ 43]
+00000092`c600d9a0 00007ff9`ca7da304     pwrs_example_hello_8df5a79da0b1fe2_617a00!pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting>+0x4d5 [<pwrs>\crates\pwrs\src\cmdlet.rs @ 187]
 ```
 
 Under Rust's own panic functions, the first call of the module's code is the panic's line, here `process` at line 43. After `g`, PWRS caught the panic and PowerShell reported it as an error, and the next command ran:
@@ -170,7 +170,7 @@ gdb -ex 'set breakpoint pending on' -ex 'break hello/src/lib.rs:42' -ex run \
 pwsh starts without the library, so `set breakpoint pending on` lets gdb take a breakpoint in a library that has not loaded yet. gdb stopped on the thread that runs the pipeline:
 
 ```text
-Thread 22 "Pipeline Execut" hit Breakpoint 1, pwrs_example_hello::{impl#0}::process (self=0x7ffbd40a3d10, ps=0x7ffbc8ff73a8) at examples/hello/src/lib.rs:42
+Thread 22 "Pipeline Execut" hit Breakpoint 1, pwrs_example_hello::{impl#0}::process (self=0x7ff92c074430, ps=0x7ff93b7fc438) at examples/hello/src/lib.rs:42
 42	        if self.panic {
 ```
 
@@ -200,13 +200,13 @@ gdb -ex 'set breakpoint pending on' -ex 'break __rustc::rust_panic' -ex run \
 
 ```text
 #0  std::panicking::rust_panic () at library/std/src/panicking.rs:887
-#1  0x00007ffba7df05f5 in std::panicking::panic_with_hook () at library/std/src/panicking.rs:840
-#2  0x00007ffba7dd7d72 in std::panicking::panic_handler::{closure#0} () at library/std/src/panicking.rs:688
-#3  0x00007ffba7dcd129 in std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::{closure_env#0}, !> () at library/std/src/sys/backtrace.rs:182
-#4  0x00007ffba7dd886d in std::panicking::panic_handler () at library/std/src/panicking.rs:679
-#5  0x00007ffba7e0dabc in core::panicking::panic_fmt () at library/core/src/panicking.rs:80
-#6  0x00007ffba7b7e2f3 in pwrs_example_hello::{impl#0}::process (self=0x7ffbd40b94e0, ps=0x7ffbc8ff73a8) at examples/hello/src/lib.rs:43
-#7  0x00007ffba7c91783 in pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting> (hdr=0x7ffbd40b94a0, phase=1, cmdlet=..., params=0x7ffbc8ff8590) at crates/pwrs/src/cmdlet.rs:187
+#1  0x00007ff93b61f5e5 in std::panicking::panic_with_hook () at library/std/src/panicking.rs:840
+#2  0x00007ff93b6070b2 in std::panicking::panic_handler::{closure#0} () at library/std/src/panicking.rs:688
+#3  0x00007ff93b5fc469 in std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::{closure_env#0}, !> () at library/std/src/sys/backtrace.rs:182
+#4  0x00007ff93b607bad in std::panicking::panic_handler () at library/std/src/panicking.rs:679
+#5  0x00007ff93b63c7ec in core::panicking::panic_fmt () at library/core/src/panicking.rs:80
+#6  0x00007ff93b471aa3 in pwrs_example_hello::{impl#0}::process (self=0x7ff93408ab20, ps=0x7ff93bffd438) at examples/hello/src/lib.rs:43
+#7  0x00007ff93b50b063 in pwrs::cmdlet::run_phase<pwrs_example_hello::GetGreeting> (hdr=0x7ff93408aae0, phase=1, cmdlet=..., params=0x7ff93bffe620) at crates/pwrs/src/cmdlet.rs:187
 ```
 
 ### lldb
@@ -224,10 +224,10 @@ Breakpoint 1: no locations (pending).
 WARNING:  Unable to resolve breakpoint to any actual locations.
 (lldb) process launch
 1 location added to breakpoint 1
-Process 3948110 launched: '/home/<user>/pwsh/pwsh' (x86_64)
-Process 3948110 stopped
-* thread #20, name = 'Pipeline Execut', stop reason = breakpoint 1.1
-    frame #0: 0x00007ffbc8b7e27b libpwrs_example_hello.8df400d3d2d621c-2c66880.so`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x0000555555668bd0, ps=0x00007ffbc97f83a8) at lib.rs:42:9
+Process 1577040 launched: '/home/<user>/pwsh-7.7.0/pwsh' (x86_64)
+Process 1577040 stopped
+* thread #19, name = 'Pipeline Execut', stop reason = breakpoint 1.1
+    frame #0: 0x00007ff93b471a2b libpwrs_example_hello.8df5a7c538fa6cf-2dcfca0.so`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x00007ff9340853b0, ps=0x00007ff93bffd438) at lib.rs:42:9
    39  	
    40  	impl Cmdlet for GetGreeting {
    41  	    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
@@ -303,14 +303,14 @@ The shell went on running after the detach. FreeBSD's lldb runs its scripts in L
 
 ## macOS: lldb
 
-Apple's lldb, from Xcode or its Command Line Tools, takes the lldb commands above. On a GitHub-hosted runner with the macos-26-arm64 image, lldb-2100.0.17.203 with pwsh 7.6.9 stopped at line 42 as on Linux:
+Apple's lldb, from Xcode or its Command Line Tools, takes the lldb commands above. On a GitHub-hosted runner with the macos-26-arm64 image, lldb-2100.0.17.203 with pwsh 7.7.0 stopped at line 42 as on Linux:
 
 ```text
-* thread #20, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
-    frame #0: 0x000000014ce17bbc libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x00000008311d28e0, ps=0x0000000171fb52f8) at lib.rs:42:9
+* thread #19, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
+    frame #0: 0x0000000144a709a4 libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x00000009c3192840, ps=0x0000000171e294c8) at lib.rs:42:9
 ```
 
-For a panic, `breakpoint set --name rust_panic` stopped at `__rustc::rust_panic at panicking.rs:887:25`, with `process` at `lib.rs:43:13` six calls below it.
+For a panic, `breakpoint set --name rust_panic` stopped at `__rustc::rust_panic at panicking.rs:883:16`, with `process` at `lib.rs:43:13` six calls below it.
 
 ### Attach
 
@@ -331,10 +331,10 @@ lldb -p <process id> -o 'breakpoint set --file hello/src/lib.rs --line 42' -o co
 ```text
 (lldb) continue
 warning: This version of LLDB has no plugin for the language "rust". Inspection of frame variables will be limited.
-Process 45480 resuming
-Process 45480 stopped
-* thread #20, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
-    frame #0: 0x0000000147d23bbc libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x0000000b5cace2a0, ps=0x000000016efd91d8) at lib.rs:42:9
+Process 38741 resuming
+Process 38741 stopped
+* thread #19, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
+    frame #0: 0x000000014ef449a4 libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x00000009df16a340, ps=0x000000016f9913a8) at lib.rs:42:9
    39  	
    40  	impl Cmdlet for GetGreeting {
    41  	    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
@@ -345,12 +345,12 @@ Process 45480 stopped
    45  	        if self.fail || self.terminate {
 Target 0: (pwsh) stopped.
 (lldb) thread backtrace -c 3
-* thread #20, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
-  * frame #0: 0x0000000147d23bbc libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x0000000b5cace2a0, ps=0x000000016efd91d8) at lib.rs:42:9
-    frame #1: 0x0000000147d8d9e4 libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib`pwrs::cmdlet::run_phase::<pwrs_example_hello::GetGreeting>(hdr=0x0000000b5cace260, phase=1, cmdlet=PsHandle @ 0x000000016efd9750, params=0x000000016efda500) at cmdlet.rs:187:46
-    frame #2: 0x000000014805ab60 libpwrs_example_hello.8df40116ec57a7c-b2c318.dylib`pwrs::runtime::cmdlet_invoke::{closure#0} at runtime.rs:564:29
+* thread #19, name = 'Pipeline Execution Thread', stop reason = breakpoint 1.1
+  * frame #0: 0x000000014ef449a4 libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib`<pwrs_example_hello::GetGreeting as pwrs::cmdlet::Cmdlet>::process(self=0x00000009df16a340, ps=0x000000016f9913a8) at lib.rs:42:9
+    frame #1: 0x000000014efb13e8 libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib`pwrs::cmdlet::run_phase::<pwrs_example_hello::GetGreeting>(hdr=0x00000009df16a300, phase=1, cmdlet=PsHandle @ 0x000000016f991920, params=0x000000016f9925c0) at cmdlet.rs:187:46
+    frame #2: 0x000000014f29552c libpwrs_example_hello.8df5a7b16098d4e-b8ada8.dylib`pwrs::runtime::cmdlet_invoke::{closure#0} at runtime.rs:637:29
 (lldb) detach
-Process 45480 detached
+Process 38741 detached
 ```
 
 Apple's lldb has no plugin for Rust. It warned that `Inspection of frame variables will be limited`, and `frame variable self` printed the pointer alone.

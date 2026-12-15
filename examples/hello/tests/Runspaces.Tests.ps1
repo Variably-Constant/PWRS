@@ -5,24 +5,28 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $manifest = Join-Path $module 'Hello.psd1'
     Import-Module $manifest -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Runs $script in a runspace of its own, with $vars set there, writes
-    # its output, and throws its first error record.
+    # its output, and throws its first error record. A runspace whose
+    # script never ended is left open: closing it would wait on the script.
     function script:Invoke-InRunspace([string] $script, [hashtable] $vars = @{}) {
         $rs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
         $rs.Open()
+        $ended = $true
         try {
             foreach ($k in $vars.Keys) { $rs.SessionStateProxy.SetVariable($k, $vars[$k]) }
             $ps = [System.Management.Automation.PowerShell]::Create()
             $ps.Runspace = $rs
             try {
-                $ps.AddScript($script).Invoke()
+                Invoke-Bounded ($ps.AddScript($script)) "$script, in a runspace of its own"
                 if ($ps.Streams.Error.Count) { throw $ps.Streams.Error[0] }
             } finally {
-                $ps.Dispose()
+                $ended = Test-ShellDone $ps
+                if ($ended) { $ps.Dispose() }
             }
         } finally {
-            $rs.Dispose()
+            if ($ended) { $rs.Dispose() }
         }
     }
 }
@@ -52,7 +56,7 @@ Describe 'a runspace of its own' {
         }
         $errors = 0
         foreach ($r in $runs) {
-            $null = $r.Ps.EndInvoke($r.Handle)
+            $null = Receive-Bounded $r.Ps $r.Handle 'a runspace advancing the shared counter'
             $errors += $r.Ps.Streams.Error.Count
             $r.Ps.Dispose()
             $r.Rs.Dispose()
@@ -74,9 +78,11 @@ Describe 'a runspace of its own' {
                 $null = $ps.AddScript("(Get-Person p$i).GetType().FullName")
                 @{ Ps = $ps; Handle = $ps.BeginInvoke() }
             }
-            $types = foreach ($r in $runs) { $r.Ps.EndInvoke($r.Handle); $r.Ps.Dispose() }
+            $types = foreach ($r in $runs) { Receive-Bounded $r.Ps $r.Handle 'a pool runspace making a Person'; $r.Ps.Dispose() }
         } finally {
-            $pool.Dispose()
+            # A pool with a script still running is left open: closing it
+            # would wait on the script.
+            if (-not @($runs | Where-Object { -not (Test-ShellDone $_.Ps) }).Count) { $pool.Dispose() }
         }
         @($types) | Should -Be @('Hello.Person', 'Hello.Person', 'Hello.Person', 'Hello.Person')
     }
@@ -85,18 +91,26 @@ Describe 'a runspace of its own' {
 Describe 'ForEach-Object -Parallel and Start-ThreadJob' -Skip:($PSVersionTable.PSVersion.Major -lt 7) {
     It 'has the module''s commands only in a runspace that imports it' {
         # -Parallel takes no -ErrorAction, so the preference makes the error stop.
-        { $ErrorActionPreference = 'Stop'; 1 | ForEach-Object -Parallel { Get-Person Ann } } | Should -Throw -ErrorId 'CommandNotFoundException'
-        @(1..2 | ForEach-Object -Parallel { Import-Module $using:manifest; (Get-Person "p$_").GetType().FullName }) | Should -Be @('Hello.Person', 'Hello.Person')
+        Invoke-Timed {
+            { $ErrorActionPreference = 'Stop'; 1 | ForEach-Object -TimeoutSeconds 60 -Parallel { Get-Person Ann } } | Should -Throw -ErrorId 'CommandNotFoundException'
+        } 'ForEach-Object -Parallel to run Get-Person without the module'
+        @(Invoke-Timed {
+                1..2 | ForEach-Object -TimeoutSeconds 60 -Parallel { Import-Module $using:manifest; (Get-Person "p$_").GetType().FullName }
+            } 'ForEach-Object -Parallel to import the module and make two people') | Should -Be @('Hello.Person', 'Hello.Person')
     }
 
     It 'counts every Advance(1) eight runspaces make on one proxy' {
         $c = New-Counter par
-        1..8 | ForEach-Object -ThrottleLimit 8 -Parallel { $c = $using:c; foreach ($n in 1..1000) { $null = $c.Advance(1) } }
+        Invoke-Timed {
+            1..8 | ForEach-Object -ThrottleLimit 8 -TimeoutSeconds 60 -Parallel { $c = $using:c; foreach ($n in 1..1000) { $null = $c.Advance(1) } }
+        } 'eight runspaces advancing one proxy'
         $c.Value | Should -Be 8000
     }
 
     It 'brings back the proxies made there, which still have their methods' {
-        $out = @(1..2 | ForEach-Object -Parallel { Import-Module $using:manifest; New-Counter "back$_" -Value $_ } | Sort-Object Label)
+        $out = @(Invoke-Timed {
+                1..2 | ForEach-Object -TimeoutSeconds 60 -Parallel { Import-Module $using:manifest; New-Counter "back$_" -Value $_ }
+            } 'ForEach-Object -Parallel to make two counters' | Sort-Object Label)
         $out[0].GetType().FullName | Should -Be 'Hello.Counter'
         $out[0].Advance(1) | Should -Be 2
         $out[1].Advance(1) | Should -Be 3
@@ -106,7 +120,13 @@ Describe 'ForEach-Object -Parallel and Start-ThreadJob' -Skip:($PSVersionTable.P
     # which pwsh 7.6.7 on Windows and 7.6.6 on Linux have and the pwsh
     # 7.5.5 built for FreeBSD does not.
     It 'returns a thread job''s objects as they are' -Skip:(-not (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)) {
-        $made = Start-ThreadJob { Import-Module $using:manifest; New-Counter made -Value 3 } | Receive-Job -Wait -AutoRemoveJob
+        $job = Start-ThreadJob { Import-Module $using:manifest; New-Counter made -Value 3 }
+        $limit = Limit-Job $job
+        try {
+            $made = $job | Receive-Job -Wait -AutoRemoveJob
+        } finally {
+            Assert-JobLimit $limit 'the thread job making a counter'
+        }
         $made.GetType().FullName | Should -Be 'Hello.Counter'
         $made.Advance(1) | Should -Be 4
     }
@@ -114,12 +134,24 @@ Describe 'ForEach-Object -Parallel and Start-ThreadJob' -Skip:($PSVersionTable.P
 
 Describe 'a background job' {
     BeforeAll {
-        $back = @(Start-Job { Import-Module $using:manifest; Get-Person Ann -Age 30 -Tag a, b; New-Counter j -Value 5; Get-Note hi -Priority 2 } | Receive-Job -Wait -AutoRemoveJob)
+        $job = Start-Job { Import-Module $using:manifest; Get-Person Ann -Age 30 -Tag a, b; New-Counter j -Value 5; Get-Note hi -Priority 2 }
+        $limit = Limit-Job $job
+        try {
+            $back = @($job | Receive-Job -Wait -AutoRemoveJob)
+        } finally {
+            Assert-JobLimit $limit 'the background job importing the module'
+        }
         $person, $counter, $note = $back
     }
 
     It 'has the module''s commands only once the job imports it' {
-        { Start-Job { Get-Person Ann } | Receive-Job -Wait -AutoRemoveJob -ErrorAction Stop } | Should -Throw -ErrorId 'CommandNotFoundException'
+        $job = Start-Job { Get-Person Ann }
+        $limit = Limit-Job $job
+        try {
+            { $job | Receive-Job -Wait -AutoRemoveJob -ErrorAction Stop } | Should -Throw -ErrorId 'CommandNotFoundException'
+        } finally {
+            Assert-JobLimit $limit 'the background job running Get-Person without the module'
+        }
     }
 
     It 'brings each object back as a copy of its properties' {

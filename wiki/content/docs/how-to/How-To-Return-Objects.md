@@ -13,7 +13,7 @@ Every other numeric width arrives as its own CLR type, not widened: an `i32` is 
 
 ## Copied classes (the default)
 
-```rust
+```rust,ignore
 #[psclass(name = "Inventory.Item")]
 #[derive(Default, Clone)]
 pub struct Item {
@@ -34,7 +34,7 @@ Pick copied mode when the object is data: it prints, formats, serializes and pip
 
 ### Constructing a copied object from script
 
-```rust
+```rust,ignore
 #[psmethods]
 impl Item {
     /// Every argument optional, so [Inventory.Item]::new() starts from Default.
@@ -60,7 +60,7 @@ A constructor has no pipeline, so where a cmdlet would warn it refuses instead: 
 
 ## Proxy classes
 
-```rust
+```rust,ignore
 #[psclass(name = "Inventory.Cursor", mode = proxy)]
 pub struct Cursor {
     pub label: String,
@@ -78,7 +78,7 @@ Pick proxy mode when the value is large or expensive to copy and the reader will
 
 ### Methods on a proxy
 
-```rust
+```rust,ignore
 #[psmethods]
 impl Cursor {
     /// Moves by `by` and returns the new position.
@@ -104,7 +104,7 @@ A `pub fn` in the block with no receiver is a static method of the class, and a 
 
 PowerShell indexes, counts, enumerates, orders and compares an object only through .NET interfaces, so a proxy class names the `#[psmethods]` methods that do each, and the class implements the interface through them:
 
-```rust
+```rust,ignore
 #[psclass(name = "Ring.View", mode = proxy, count = element_count, item = at)]
 pub struct View { /* ... */ }
 
@@ -129,7 +129,7 @@ impl Key {
 
 ### Methods that return tasks
 
-```rust
+```rust,ignore
 #[psmethods]
 impl Ring {
     /// Pops the next item, waiting on a thread of its own.
@@ -159,7 +159,7 @@ A class that is a list is a collection to PowerShell in every way, so its operat
 
 ### A .NET base class and .NET interfaces
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.ByteStream", mode = proxy, base = "System.IO.Stream")]
 pub struct ByteStream {
     #[psfield(skip)]
@@ -211,6 +211,7 @@ A property's getter is a method taking `&self` and returning the value, and its 
 The base class's constructor runs before Rust's `new`. Without `#[base(...)]`, `new` calls the base constructor that takes no arguments. `#[base(message)]` on `new` passes the arguments it names to the constructor they fit:
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Failure", mode = proxy, base = "System.Exception")]
 pub struct Failure {
     pub code: i32,
@@ -239,7 +240,7 @@ impl Failure {
 
 ### Out, ref and generic members, and stubs
 
-```rust
+```rust,ignore
 #[psclass(
     name = "Hello.Ledger",
     mode = proxy,
@@ -266,7 +267,7 @@ impl Ledger {
 
 A member's out arguments come back after its result, so `bool TryGetValue(string key, out long value)` is backed by a method returning `(bool, i64)`, or by this one returning `Option<i64>`, whose `None` gives `false` and 0. A member returning nothing is backed by a method returning its out argument, or a tuple of them. A `ref` argument is a `&mut` one, whose value the member copies back to the caller:
 
-```rust
+```rust,ignore
 #[member = "ReorderArgumentArray"]
 pub fn reorder(&mut self, args: &mut PsObject, _state: PsObject) -> PsResult<()> {
     let mut values = Vec::<PsObject>::from_ps(args)?;
@@ -292,6 +293,7 @@ A generic member's method takes the member's type arguments first, by name, and 
 A cast and the parameter binder convert a value to a class, or a class to another type, through the class's conversion operators and its type converter. `implicit` and `explicit` list the methods behind C# conversion operators:
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Fraction", mode = proxy, implicit = [from_integer], explicit = [to_double])]
 pub struct Fraction {
     pub numerator: i64,
@@ -322,7 +324,7 @@ PowerShell finds an operator by the exact type of the value, with no widening: `
 
 `converter` names two functions behind a `PSTypeConverter`, for conversions an operator cannot express: from any value, and to any type.
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Temperature", mode = proxy, converter = [from_any, to_any])]
 pub struct Temperature {
     pub celsius: f64,
@@ -357,6 +359,7 @@ Get-RustCelsius -Temperature 212F     # 100
 A class is sealed unless it is marked `inheritable`. An inheritable proxy class has a protected constructor whose Rust value is its `Default`, and its methods are virtual:
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Hello.Shape", mode = proxy, inheritable)]
 pub struct Shape {
     pub name: String,
@@ -391,6 +394,7 @@ The script class must be defined once the module is imported, since PowerShell r
 ## PSObject classes
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(name = "Inventory.Summary", mode = psobject)]
 pub struct Summary {
     pub count: i64,
@@ -402,7 +406,7 @@ No CLR type is generated. Writing a `Summary` builds a `PSObject`, inserts `Inve
 
 ## Enums
 
-```rust
+```rust,ignore
 #[psenum(name = "Inventory.State")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum State {
@@ -425,7 +429,7 @@ An enum can be used in each place a type can:
 
 ## Accepting objects back
 
-```rust
+```rust,ignore
 #[psclass(name = "Inventory.Order")]
 #[derive(Default, Clone)]
 pub struct Order {
@@ -450,7 +454,7 @@ When a module declares classes, `cargo pwrs build` writes `<Module>.Format.ps1xm
 
 A class can name the columns of its table with `columns`, a list of its own property names, in any mode. The format file then gets a view `<Type>.Columns`, a table of exactly those columns in that order, ahead of the class's table or list, so a class with any number of fields can default to a short table:
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Job", columns = ["Name", "Done", "Failed"])]
 pub struct Job {
     pub name: String,
@@ -479,7 +483,7 @@ nightly    8      2
 
 A proxy class can instead be shown by text it renders. `view` names a `#[psmethods]` method taking `&self` and returning `PsResult<String>`, and the format file gets a custom view for the class, ahead of its table or list, that writes what the method returns:
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Frame", mode = proxy, view = draw)]
 pub struct Frame {
     pub width: u32,
@@ -510,7 +514,7 @@ The view is the default, so the object shows as its text at the console and thro
 
 A copied class can name the text its object shows with `show`, a format over its own property names. The generated class's `ToString()` returns it, so an object nested in another prints as that text rather than its type name:
 
-```rust
+```rust,ignore
 #[psclass(name = "Hello.Point", show = "({X}, {Y})")]
 pub struct Point {
     pub x: i64,
@@ -533,7 +537,7 @@ End   : (3, 4)
 
 ## Registration
 
-```rust
+```rust,ignore
 pwrs::export_module! {
     name: "Inventory",
     cmdlets: [GetItem],

@@ -2103,7 +2103,8 @@ impl Draft {
 /// its own, makes `-Create` files in the folder, and writes the name of
 /// each file the callback received an event for and whether the callback ran on
 /// a thread other than the pipeline's, sorted by name. Waits until the
-/// callback has received an event for every file or the pipeline stops.
+/// callback has received an event for every file or the pipeline stops,
+/// for at most 60 seconds; past that it fails.
 ///
 /// # Examples
 /// Watch-RustFolder -Path $env:TEMP\watched -Create 3
@@ -2137,9 +2138,25 @@ impl Cmdlet for WatchRustFolder {
         }
         let pipeline = std::thread::current().id();
         let mut seen: Vec<(String, bool)> = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (seen.len() as i64) < count && !ps.stopping() {
+            if std::time::Instant::now() >= deadline {
+                created.unsubscribe()?;
+                watcher.call("Dispose", &[])?;
+                return Err(PsError::new(
+                    ErrorCategory::OperationTimeout,
+                    "WatchTimedOut",
+                    format!("waited 60 seconds for the Created events of {count} files and saw {}", seen.len()),
+                ));
+            }
             match names.recv_timeout(std::time::Duration::from_millis(50)) {
-                Ok((name, thread)) => seen.push((name, thread != pipeline)),
+                // macOS reports one file's creation more than once at times,
+                // so each file counts once.
+                Ok((name, thread)) => {
+                    if !seen.iter().any(|(known, _)| *known == name) {
+                        seen.push((name, thread != pipeline));
+                    }
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -2158,7 +2175,7 @@ impl Cmdlet for WatchRustFolder {
 /// `Register-ObjectEvent` does, makes `-Create` files in it, and writes
 /// the name of each file whose `Created` event it read back from the
 /// queue, sorted by name. Waits until it has read one for every file or
-/// the pipeline stops.
+/// the pipeline stops, for at most 60 seconds; past that it fails.
 ///
 /// # Examples
 /// Watch-RustFolderQueue -Path $env:TEMP\watched -Create 3
@@ -2188,10 +2205,27 @@ impl Cmdlet for WatchRustFolderQueue {
             std::fs::write(self.path.join(format!("queued-{i}.txt")), b"queued")?;
         }
         let mut names: Vec<String> = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (names.len() as i64) < count {
-            match events.wait(&id, None)? {
-                Some(record) => names.push(String::from_ps(&record.source_event_args.get("Name")?)?),
-                None => break,
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(PsError::new(
+                    ErrorCategory::OperationTimeout,
+                    "WatchTimedOut",
+                    format!("waited 60 seconds for the Created events of {count} files and saw {}", names.len()),
+                ));
+            }
+            match events.wait(&id, Some(left))? {
+                // macOS reports one file's creation more than once at times,
+                // so each file counts once.
+                Some(record) => {
+                    let name = String::from_ps(&record.source_event_args.get("Name")?)?;
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+                None if ps.stopping() => break,
+                None => {}
             }
         }
         subscription.unsubscribe()?;
@@ -2360,8 +2394,9 @@ pub struct InvokeRustWmiQuery {
     /// Read the events back from the runspace's event queue.
     #[param]
     pub queue: bool,
-    /// How long to wait for `OnCompleted`, in seconds; 30 when absent.
-    #[param(validate_range(1, 600))]
+    /// How long to wait for `OnCompleted`, in seconds, at most 60; 30 when
+    /// absent.
+    #[param(validate_range(1, 60))]
     pub timeout_seconds: Option<i64>,
 }
 
@@ -2519,7 +2554,8 @@ impl Cmdlet for GetRustComEventCount {
 /// Subscribes the runspace's event queue to a `Hello.Draft`'s `Ticked`
 /// event, has the draft tick `-Count` times from its own thread, and
 /// writes each tick's number in the order the queue gives the records
-/// back, which is the order the thread raised them in.
+/// back, which is the order the thread raised them in. It waits for the
+/// ticks for at most 60 seconds; past that it fails.
 ///
 /// # Examples
 /// Receive-RustTicks -Draft ([Hello.Draft]::new()) -Count 5
@@ -2544,12 +2580,22 @@ impl Cmdlet for ReceiveRustTicks {
         // Everything waiting is taken at once; the phase waits only when
         // nothing is queued.
         let mut read = 0;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while read < count {
             let mut records = events.take(id)?;
             if records.is_empty() {
-                match events.wait(id, None)? {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    return Err(PsError::new(
+                        ErrorCategory::OperationTimeout,
+                        "TicksTimedOut",
+                        format!("waited 60 seconds for {count} Ticked events and read {read}"),
+                    ));
+                }
+                match events.wait(id, Some(left))? {
                     Some(record) => records.push(record),
-                    None => break,
+                    None if ps.stopping() => break,
+                    None => {}
                 }
             }
             for record in records {
@@ -2642,7 +2688,7 @@ impl Cmdlet for GetRustWidths {
 /// `PS_TYPE_OBJECT` (0) for a type outside the vocabulary.
 ///
 /// # Examples
-/// Get-RustTypeTag -InputObject ([int]1)
+/// `Get-RustTypeTag -InputObject ([int]1)`
 #[cmdlet(verb = "Get", noun = "RustTypeTag", output = ["System.Int64"])]
 #[derive(Default)]
 pub struct GetRustTypeTag {
@@ -2742,7 +2788,7 @@ impl Cmdlet for MeasureRustDecimalBlock {
 /// Round-trips a `DateTimeOffset`, or writes its offset in minutes.
 ///
 /// # Examples
-/// Get-RustOffset -Value ([datetimeoffset]::Now) -Minutes
+/// `Get-RustOffset -Value ([datetimeoffset]::Now) -Minutes`
 #[cmdlet(verb = "Get", noun = "RustOffset")]
 #[derive(Default)]
 pub struct GetRustOffset {
@@ -3204,7 +3250,7 @@ impl Cmdlet for MeasureRustPropertyReads {
 /// rather than a null.
 ///
 /// # Examples
-/// [pscustomobject]@{ Name = 'x' } | Get-RustProperty -Name Name
+/// `[pscustomobject]@{ Name = 'x' } | Get-RustProperty -Name Name`
 #[cmdlet(verb = "Get", noun = "RustProperty")]
 #[derive(Default)]
 pub struct GetRustProperty {
@@ -3368,7 +3414,7 @@ impl Cmdlet for ConfirmRustThing {
     verb = "Get",
     noun = "RustPage",
     supports_paging,
-    help_uri = "https://variably-constant.github.io/PWRS/",
+    help_uri = "https://wiki.variablyconstant.com/pwrs/",
     remoting_capability = "None",
     output = ["System.Int64"]
 )]
@@ -4161,6 +4207,15 @@ pub struct GetRustCommand {}
 
 impl Wrapper for GetRustCommand {}
 
+/// `New-TemporaryDirectory`, which PowerShell 7.7 added: in an older
+/// PowerShell the cmdlet refuses, saying so, and declares none of its
+/// parameters.
+#[cmdlet(verb = "New", noun = "RustTemporaryDirectory", wraps = "New-TemporaryDirectory")]
+#[derive(Default)]
+pub struct NewRustTemporaryDirectory {}
+
+impl Wrapper for NewRustTemporaryDirectory {}
+
 /// `Compress-Archive`, a function of the Microsoft.PowerShell.Archive
 /// module, whose declarations `wrapped.lock.json` records as each host's
 /// module declared them where it was read.
@@ -4742,6 +4797,26 @@ pub struct StringReading {
     pub seen: i64,
 }
 
+/// Writes the length in UTF-16 units of the string it is handed, `''`
+/// included: its mandatory `[string]` parameter is declared
+/// `[AllowEmptyString()]`.
+///
+/// # Examples
+/// Measure-RustStringLength ''
+#[cmdlet(verb = "Measure", noun = "RustStringLength", output = ["System.Int64"])]
+#[derive(Default)]
+pub struct MeasureRustStringLength {
+    /// The string, read as the caller's own object.
+    #[param(mandatory, position = 0, allow_empty_string)]
+    pub input_object: PsString,
+}
+
+impl Cmdlet for MeasureRustStringLength {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        ps.write(self.input_object.text()?.encode_utf16().count() as i64)
+    }
+}
+
 /// Reads each string as the object the caller handed it. `-InputObject` is
 /// a `[string]` parameter whose value reaches Rust as the caller's own
 /// string, read in place and counted by its identity in a table that keeps
@@ -5283,7 +5358,7 @@ fn region_revocation() -> PsRevocation {
 #[cmdlet(verb = "New", noun = "RustRegionView")]
 #[derive(Default)]
 pub struct NewRustRegionView {
-    /// Write a ReadOnlyMemory<byte>.
+    /// Write a `ReadOnlyMemory<byte>`.
     #[param]
     pub read_only: bool,
     /// Tie the view to the revocation Revoke-RustRegionView sets.
@@ -5444,19 +5519,30 @@ impl Cmdlet for TestRustOffThread {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let obj = self.input_object.clone();
         let attached = self.attached;
-        let worker = std::thread::spawn(move || {
-            if !attached {
-                return (obj.type_name(), None);
-            }
-            let held = {
-                let _attached = pwrs::attach_current_thread();
-                obj.type_name()
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let answers = if attached {
+                let held = {
+                    let _attached = pwrs::attach_current_thread();
+                    obj.type_name()
+                };
+                (held, Some(obj.type_name()))
+            } else {
+                (obj.type_name(), None)
             };
-            (held, Some(obj.type_name()))
+            // The receiver is gone only once the cmdlet stopped waiting.
+            if let Err(unread) = sender.send(answers) {
+                drop(unread);
+            }
         });
-        let (first, released) = match worker.join() {
+        let (first, released) = match receiver.recv_timeout(std::time::Duration::from_secs(60)) {
             Ok(answers) => answers,
-            Err(_panic) => return Err(PsError::new(ErrorCategory::InvalidOperation, "RustOffThreadPanic", "the worker panicked")),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(PsError::new(ErrorCategory::OperationTimeout, "RustOffThreadTimedOut", "waited 60 seconds for the worker's answers"));
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(PsError::new(ErrorCategory::InvalidOperation, "RustOffThreadPanic", "the worker panicked"));
+            }
         };
         match released {
             None => ps.write(off_thread_answer(first)),
@@ -5938,8 +6024,8 @@ impl Cmdlet for TestRustSeriesHold {
 #[cmdlet(verb = "Wait", noun = "RustSilence", output = ["System.String"])]
 #[derive(Default)]
 pub struct WaitRustSilence {
-    /// How long the worker stays silent.
-    #[param(mandatory, position = 0, validate_range(1, 3600))]
+    /// How long the worker stays silent, at most 60 seconds.
+    #[param(mandatory, position = 0, validate_range(1, 60))]
     pub seconds: u64,
 }
 
@@ -5962,9 +6048,9 @@ impl Cmdlet for WaitRustSilence {
     }
 }
 
-/// Writes `started`, then parks its thread with no timeout until the
-/// pipeline stops: only the stop waker it registers unparks it, so
-/// nothing polls the stop flag.
+/// Writes `started`, then parks its thread until the pipeline stops, for
+/// at most 60 seconds: only the stop waker it registers unparks it before
+/// then, so nothing polls the stop flag. Past 60 seconds it fails.
 #[cmdlet(verb = "Wait", noun = "RustStop", output = ["System.String"])]
 #[derive(Default)]
 pub struct WaitRustStop {}
@@ -5974,8 +6060,14 @@ impl Cmdlet for WaitRustStop {
         let me = std::thread::current();
         let waker = ps.on_stop(move || me.unpark())?;
         ps.write("started")?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !ps.stopping() {
-            std::thread::park();
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                drop(waker);
+                return Err(PsError::new(ErrorCategory::OperationTimeout, "StopTimedOut", "waited 60 seconds for the pipeline to stop"));
+            }
+            std::thread::park_timeout(left);
         }
         drop(waker);
         Ok(())
@@ -6084,10 +6176,12 @@ pub struct PressureReport {
 }
 
 /// Makes `Count` ballast objects claiming `Megabytes` each, `Interval`
-/// milliseconds apart, letting go of each at once, then writes how many
-/// collections ran meanwhile, of any generation and full, and how many
-/// values were left once the finalizers those collections queued had
-/// run. `-Quiet` makes objects that report nothing.
+/// milliseconds apart, letting go of each at once, and with `-Within`
+/// goes on making them for up to that many seconds while no collection
+/// has freed one of them. Then writes how many it made, how many collections ran
+/// meanwhile, of any generation and full, and how many values were left
+/// once the finalizers those collections queued had run. `-Quiet` makes
+/// objects that report nothing.
 #[cmdlet(verb = "Measure", noun = "RustPressure", output = ["Hello.PressureReport"])]
 #[derive(Default)]
 pub struct MeasureRustPressure {
@@ -6103,6 +6197,11 @@ pub struct MeasureRustPressure {
     /// Make objects that report nothing.
     #[param]
     pub quiet: bool,
+    /// Seconds to go on making objects, one per interval, after `Count`
+    /// while no collection has freed one of them, at most 60; 0 stops at
+    /// `Count`.
+    #[param(validate_range(0, 60))]
+    pub within: u64,
 }
 
 impl Cmdlet for MeasureRustPressure {
@@ -6116,16 +6215,33 @@ impl Cmdlet for MeasureRustPressure {
         let alive_before = alive.load(Ordering::Relaxed);
         let (any_before, full_before) = (collections(0)?, collections(2)?);
         let interval = std::time::Duration::from_millis(self.interval);
-        for i in 0..self.count {
-            if i > 0 && !interval.is_zero() {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(self.within);
+        let mut made = 0u64;
+        loop {
+            if made > 0 && !interval.is_zero() {
                 std::thread::sleep(interval);
             }
             alive.fetch_add(1, Ordering::Relaxed);
             let obj = if self.quiet { QuietBallast { claimed }.into_ps()? } else { Ballast { claimed }.into_ps()? };
             drop(obj);
+            made += 1;
+            if made < self.count {
+                continue;
+            }
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            // A collection that has begun frees what it found only once the
+            // finalizers it queued have run.
+            if collections(0)? > any_before {
+                gc.call_static("WaitForPendingFinalizers", &[])?;
+                if alive.load(Ordering::Relaxed) - alive_before < made as i64 {
+                    break;
+                }
+            }
         }
         let report = PressureReport {
-            made: self.count,
+            made,
             collections: collections(0)? - any_before,
             full_collections: collections(2)? - full_before,
             alive: 0,
@@ -6145,7 +6261,7 @@ impl Cmdlet for MeasureRustPressure {
 #[cmdlet(verb = "Get", noun = "HelloNativeFile", output = ["System.String"])]
 #[derive(Default)]
 pub struct GetHelloNativeFile {
-    /// The file's name in runtimes/<rid>/native, extension included.
+    /// The file's name in `runtimes/<rid>/native`, extension included.
     #[param(position = 0)]
     pub name: Option<String>,
 }
@@ -6172,7 +6288,7 @@ impl Cmdlet for GetHelloNativeFile {
 #[cmdlet(verb = "Get", noun = "HelloLibraryFolder", output = ["System.String"])]
 #[derive(Default)]
 pub struct GetHelloLibraryFolder {
-    /// The folder's name under runtimes/<rid>, as its entry gives it.
+    /// The folder's name under `runtimes/<rid>`, as its entry gives it.
     #[param(mandatory, position = 0)]
     pub name: String,
 }
@@ -6183,9 +6299,152 @@ impl Cmdlet for GetHelloLibraryFolder {
     }
 }
 
+/// hello's feedback provider. After a command line that mentions a
+/// greeting fails, PowerShell shows what it reports: the header names how
+/// the line failed and where, the actions suggest `Get-Greeting`, and the
+/// footer quotes the error's message.
+#[feedback(name = "Hello", trigger = "error", description = "Suggests Get-Greeting after a command line about greetings fails")]
+pub fn suggest_greeting(ctx: &FeedbackContext) -> PsResult<Option<Feedback>> {
+    let Some(error) = &ctx.last_error else {
+        return Ok(None);
+    };
+    if !ctx.command_line.to_ascii_lowercase().contains("greet") {
+        return Ok(None);
+    }
+    let header = format!("{:?} {:?} {} at {}", ctx.trigger, error.category, error.exception_type, ctx.location);
+    let actions = vec!["Get-Greeting -Name World".to_string(), format!("Get-Help Get-Greeting # after: {}", ctx.command_line)];
+    Ok(Some(Feedback::new(header, actions).with_footer(error.message.clone())))
+}
+
+/// Writes the PowerShell the module runs in, as `pwrs::engine` reports it:
+/// its version, its edition and the version of the .NET under it.
+///
+/// # Examples
+/// Get-RustEngine
+#[cmdlet(verb = "Get", noun = "RustEngine", output = ["System.Collections.Hashtable"])]
+#[derive(Default)]
+pub struct GetRustEngine {}
+
+impl Cmdlet for GetRustEngine {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        let engine = pwrs::engine();
+        let table = PsHashtable::ordered()?;
+        table.set("Version", engine.version.to_string().into_ps()?)?;
+        table.set("Edition", format!("{:?}", engine.edition).into_ps()?)?;
+        table.set("DotNet", engine.dotnet.to_string().into_ps()?)?;
+        table.set("AtLeast77", engine.at_least(7, 7).into_ps()?)?;
+        ps.write(table)
+    }
+}
+
+/// Waits up to `Milliseconds`, at most 60 seconds, for a debugger to
+/// attach to this runspace through `Debug-Runspace`, which PowerShell
+/// 7.7 announces. It writes
+/// `subscribed` once it listens, then a table: whether it listened
+/// (`Subscribed`), whether the attach callback ran (`Attached`), and
+/// what `debugger_attached` read before the wait and after it
+/// (`Before`, `During`). Before 7.7 it does not listen and both reads are
+/// `$null`.
+///
+/// # Examples
+/// Wait-RustDebugAttach -Milliseconds 5000
+#[cmdlet(verb = "Wait", noun = "RustDebugAttach", output = ["System.String", "System.Collections.Hashtable"])]
+#[derive(Default)]
+pub struct WaitRustDebugAttach {
+    /// How long to wait for the attach, at most 60 seconds.
+    #[param(position = 0, validate_range(0, 60000))]
+    pub milliseconds: i32,
+}
+
+impl Cmdlet for WaitRustDebugAttach {
+    fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
+        let attached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = attached.clone();
+        let me = std::thread::current();
+        let subscription = ps.events()?.on_debug_attach(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            me.unpark();
+        })?;
+        let before = ps.debugger_attached()?;
+        let subscribed = subscription.is_some();
+        if subscribed {
+            ps.write("subscribed")?;
+            let waker = std::thread::current();
+            let _stop = ps.on_stop(move || waker.unpark())?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::try_from(self.milliseconds.max(0)).map_err(|e| {
+                PsError::new(ErrorCategory::InvalidArgument, "HelloWaitLength", format!("{} ms: {e}", self.milliseconds))
+            })?);
+            while !attached.load(std::sync::atomic::Ordering::SeqCst) && !ps.stopping() {
+                match deadline.checked_duration_since(std::time::Instant::now()) {
+                    Some(left) if !left.is_zero() => std::thread::park_timeout(left),
+                    _passed => break,
+                }
+            }
+        }
+        let during = ps.debugger_attached()?;
+        drop(subscription);
+        let table = PsHashtable::ordered()?;
+        table.set("Subscribed", subscribed.into_ps()?)?;
+        table.set("Attached", attached.load(std::sync::atomic::Ordering::SeqCst).into_ps()?)?;
+        table.set("Before", before.into_ps()?)?;
+        table.set("During", during.into_ps()?)?;
+        ps.write(table)
+    }
+}
+
+/// Waits for `child` to exit, closing its input first, and gives its
+/// status and what it printed on each stream it pipes. Past 60 seconds
+/// it kills the child and fails, naming `what`.
+fn wait_for_helper(mut child: std::process::Child, what: &str) -> PsResult<std::process::Output> {
+    drop(child.stdin.take());
+    let stdout = child.stdout.take().map(read_to_end_on_a_thread);
+    let stderr = child.stderr.take().map(read_to_end_on_a_thread);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            // A child that exited since try_wait refuses the kill.
+            if let Err(refused) = child.kill()
+                && child.try_wait()?.is_none()
+            {
+                return Err(refused.into());
+            }
+            child.wait()?;
+            return Err(PsError::new(ErrorCategory::OperationTimeout, "HelloHelperTimedOut", format!("waited 60 seconds for {what} to exit")));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    Ok(std::process::Output { status, stdout: read_from(stdout)?, stderr: read_from(stderr)? })
+}
+
+/// Reads `pipe` to its end on a thread of its own, so that a child
+/// filling one pipe never waits on a reader busy with the other.
+fn read_to_end_on_a_thread<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    })
+}
+
+/// What a `read_to_end_on_a_thread` thread read, or nothing for a stream
+/// the child does not pipe.
+fn read_from(reader: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>) -> PsResult<Vec<u8>> {
+    let Some(reader) = reader else {
+        return Ok(Vec::new());
+    };
+    match reader.join() {
+        Ok(read) => Ok(read?),
+        Err(_panic) => Err(PsError::new(ErrorCategory::InvalidOperation, "HelloHelperReadPanic", "the thread reading a helper's output panicked")),
+    }
+}
+
 /// Runs a helper executable the module ships and writes each line it
 /// prints. The helper starts from the copy `pwrs::helper_path` stages
-/// for this process, never from the module folder.
+/// for this process, never from the module folder. A helper still
+/// running after 60 seconds is killed, and the command fails.
 ///
 /// # Examples
 /// Invoke-HelloHelper echo hello world
@@ -6204,7 +6463,13 @@ pub struct InvokeHelloHelper {
 impl Cmdlet for InvokeHelloHelper {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let helper = pwrs::helper_path(self.name.as_deref().unwrap_or("hello-helper"))?;
-        let out = std::process::Command::new(&helper).args(&self.argument_list).output()?;
+        let child = std::process::Command::new(&helper)
+            .args(&self.argument_list)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let out = wait_for_helper(child, &helper.display().to_string())?;
         if !out.status.success() {
             return Err(PsError::new(
                 ErrorCategory::InvalidResult,
@@ -6285,7 +6550,8 @@ impl Cmdlet for StartHelloHelper {
 }
 
 /// Closes the input of every helper `Start-HelloHelper` started, waits
-/// for each to exit, and writes what each printed.
+/// for each to exit, and writes what each printed. A helper still
+/// running after 60 seconds is killed, and the command fails.
 ///
 /// # Examples
 /// Stop-HelloHelper
@@ -6296,9 +6562,9 @@ pub struct StopHelloHelper;
 impl Cmdlet for StopHelloHelper {
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         for child in take_started_helpers() {
-            // wait_with_output closes the child's input first, which is
+            // wait_for_helper closes the child's input first, which is
             // what the waiting helper reads to its end.
-            let out = child.wait_with_output()?;
+            let out = wait_for_helper(child, "hello-helper")?;
             if !out.status.success() {
                 return Err(PsError::new(ErrorCategory::InvalidResult, "HelloHelperFailed", format!("hello-helper exited with {}", out.status)));
             }
@@ -6418,6 +6684,9 @@ pub struct GetRustSalute {
     pub path: String,
     /// The word to salute with. Help gives its default from the
     /// parameter's [PSDefaultValue].
+    // The brackets are PowerShell's attribute notation, which the help
+    // this text becomes shows as written, not a rustdoc link.
+    #[allow(rustdoc::broken_intra_doc_links)]
     #[param(attribute(type = "System.Management.Automation.PSDefaultValueAttribute", named(Help = "Hello")))]
     pub greeting: Option<String>,
 }
@@ -6478,7 +6747,7 @@ pwrs::export_module! {
     name: "Hello",
     cmdlets: [
         GetGreeting, MeasureRustLine, GetPerson, NewCounter, GetNote,
-        InvokeRustBlock, SelectRustFirst, InvokeRustEach, NewRustFile, GetRustChildItem, GetRustProcess, NewRustItem, JoinRustPath, GetRustCommand, CompressRustArchive,
+        InvokeRustBlock, SelectRustFirst, InvokeRustEach, NewRustFile, GetRustChildItem, GetRustProcess, NewRustItem, JoinRustPath, GetRustCommand, NewRustTemporaryDirectory, CompressRustArchive,
         GetRustTableInfo, GetRustTableEntry, NewRustTable, GetRustChecksum, GetRustBytes,
         TestRustBigInt, TestRustDynamic, ResolveRustPath, GetRustTypeName,
         GetRustColor, GetRustReading, GetRustStaticReading, GetRustBlindReading, MeasureRustTotal,
@@ -6494,10 +6763,10 @@ pwrs::export_module! {
         GetRustDecimalRoundTrip, MeasureRustDecimalBlock, GetRustOffset, GetRustLifecycle, SetRustLifecycleFailure, GetRustRunspaceId, GetRustLastRemoval, GetRustComposed, ReadRustHost,
         GetRustErrorInfo, GetRustInk, GetRustSize, GetRustInvocation, NewRustReservation, GetRustCpu, GetRustArmRequirement, TestRustOffThread, MeasureRustTieredSum,
         NewRustSeries, AddRustSeriesStep, ExpandRustSeries, MeasureRustSeries, TestRustSeriesHold, WaitRustSilence, WaitRustStop, MeasureRustPressure,
-        NewRustBallast, SetRustBallast, InvokeHelloHelper, StartHelloHelper, StopHelloHelper, GetHelloNativeFile, GetHelloLibraryFolder, GetRustRoute, MeasureRustInput,
+        NewRustBallast, SetRustBallast, InvokeHelloHelper, StartHelloHelper, StopHelloHelper, GetHelloNativeFile, GetHelloLibraryFolder, GetRustEngine, WaitRustDebugAttach, GetRustRoute, MeasureRustInput,
         SendRustEvent, GetRustApartment, NewRustByteStream, NewRustFailure, SetRustBytes, NewRustWide,
         WatchRustFolder, WatchRustFolderQueue, TestRustComDictionary, GetRustComItem, NewRustComWeakReference, InvokeRustWmiQuery, RegisterRustComEvent, GetRustComEventCount, ReceiveRustTicks, GetRustFractionValue, GetRustCelsius, MeasureRustShape, ConfirmRustThing,
-        GetRustPage, TestRustUnpaged, SplitRustEven, GetRustLevel, MeasureRustString, NewRustOrderedTable, StartRustCount, StartRustTally, GetRustSquares, AddRustTotal, AddRustLedgerEntry,
+        GetRustPage, TestRustUnpaged, SplitRustEven, GetRustLevel, MeasureRustString, MeasureRustStringLength, NewRustOrderedTable, StartRustCount, StartRustTally, GetRustSquares, AddRustTotal, AddRustLedgerEntry,
         SetRustSetting, RemoveRustSetting, GetRustSetting, TestRustUntransacted,
         GetRustOldGreeting, GetRustSalute, GetRustPreview,
     ],
@@ -6511,6 +6780,7 @@ pwrs::export_module! {
     enums: [Signal],
     completers: [complete_color],
     transforms: [as_bytes, level_word],
+    feedback: [suggest_greeting],
     dynamic_params: [GetRustReading, GetRustBlindReading],
     on_load: make_registration,
     on_import: count_import,

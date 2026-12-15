@@ -792,12 +792,16 @@ mod tests {
             Ok(Some(t)) => t,
             other => panic!("{} reads as {other:?}", alias.display()),
         };
-        let reported = match pwrs_build::pwsh::pshome() {
-            Ok(p) => p,
-            Err(e) => panic!("pwsh did not report its PSHOME: {e}"),
+        // The alias itself is asked, since PWRS_PWSH or PATH may name
+        // another pwsh than the Store's.
+        let out = match std::process::Command::new(&alias).args(["-NoProfile", "-NonInteractive", "-Command", "$PSHOME"]).output() {
+            Ok(out) => out,
+            Err(e) => panic!("cannot run {}: {e}", alias.display()),
         };
+        assert!(out.status.success(), "{} failed: {}", alias.display(), String::from_utf8_lossy(&out.stderr));
+        let reported = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
         match target.parent() {
-            Some(home) => assert!(same_folder(home, &reported), "the alias runs {}, and pwsh reports {}", target.display(), reported.display()),
+            Some(home) => assert!(same_folder(home, &reported), "the alias runs {}, and that pwsh reports {}", target.display(), reported.display()),
             None => panic!("{} has no folder", target.display()),
         }
     }

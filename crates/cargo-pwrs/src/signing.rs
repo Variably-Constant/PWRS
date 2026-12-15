@@ -14,6 +14,7 @@ const SIGNING_SOURCES: &[(&str, &str)] = &[
     ("Cms.cs", include_str!("../dotnet/Pwrs.Signing/Cms.cs")),
     ("Keys.cs", include_str!("../dotnet/Pwrs.Signing/Keys.cs")),
     ("Pkcs11.cs", include_str!("../dotnet/Pwrs.Signing/Pkcs11.cs")),
+    ("ArtifactSigning.cs", include_str!("../dotnet/Pwrs.Signing/ArtifactSigning.cs")),
     ("Scripts.cs", include_str!("../dotnet/Pwrs.Signing/Scripts.cs")),
     ("Pe.cs", include_str!("../dotnet/Pwrs.Signing/Pe.cs")),
     ("Catalog.cs", include_str!("../dotnet/Pwrs.Signing/Catalog.cs")),
@@ -23,10 +24,10 @@ const SIGNING_SOURCES: &[(&str, &str)] = &[
 const SIGN_PS1: &str = include_str!("../scripts/sign.ps1");
 
 /// The settings, in the order messages list them.
-pub const SETTINGS: [&str; 11] = ["pfx", "pem", "store", "command", "pkcs11", "password-env", "certificate", "timestamp-url", "hash", "catalog", "signer"];
+pub const SETTINGS: [&str; 12] = ["pfx", "pem", "store", "command", "pkcs11", "artifact-signing", "password-env", "certificate", "timestamp-url", "hash", "catalog", "signer"];
 
 /// The settings that name where the key is, of which a signing names one.
-const SOURCES: [&str; 5] = ["pfx", "pem", "store", "command", "pkcs11"];
+const SOURCES: [&str; 6] = ["pfx", "pem", "store", "command", "pkcs11", "artifact-signing"];
 
 /// The placeholders that give a signing command the digest to sign.
 const DIGEST_PLACEHOLDERS: [&str; 3] = ["{digest}", "{digest-base64}", "{digest-hex}"];
@@ -49,6 +50,10 @@ pub enum KeySource {
     /// A private key on a PKCS#11 token: the token's library, the token's
     /// label and the key's label.
     Pkcs11 { library: PathBuf, token: String, key: String },
+    /// An Azure Artifact Signing certificate profile: the account's regional
+    /// endpoint, the account and the profile. The service holds the key and
+    /// issues the certificate, so neither is a file here.
+    ArtifactSigning { endpoint: String, account: String, profile: String },
 }
 
 /// What a signing uses.
@@ -56,7 +61,7 @@ pub enum KeySource {
 pub struct Settings {
     pub source: KeySource,
     /// The name of the variable set to the PFX password, the PEM key's
-    /// password or the token's PIN.
+    /// password, the token's PIN or the Artifact Signing access token.
     pub password_env: Option<String>,
     /// The certificates of a command or PKCS#11 key: the signer's and the
     /// chain to include with it.
@@ -78,13 +83,13 @@ struct Given {
 }
 
 /// A flag's value as JSON: `catalog` with no value is true, `pem`,
-/// `command` and `pkcs11` take their value as Cargo.toml writes it, and
-/// every other setting takes its text.
+/// `command`, `pkcs11` and `artifact-signing` take their value as
+/// Cargo.toml writes it, and every other setting takes its text.
 pub fn flag_value(setting: &str, text: Option<&str>) -> Result<serde_json::Value, Error> {
     match (setting, text) {
         ("catalog", None) => Ok(serde_json::Value::Bool(true)),
         ("catalog", Some(t)) => Err(Error::msg(format!("--catalog takes no value, and {t:?} follows it; leave catalog out to make no catalog"))),
-        ("pem" | "command" | "pkcs11", Some(t)) => {
+        ("pem" | "command" | "pkcs11" | "artifact-signing", Some(t)) => {
             let table: toml::Table = toml::from_str(&format!("value = {t}"))
                 .map_err(|e| Error::msg(format!("--{setting} takes its value as Cargo.toml writes it, such as {}, and {t:?} is not one: {e}", example(setting))))?;
             let value = table.get("value").cloned().ok_or_else(|| Error::msg(format!("--{setting} has no value")))?;
@@ -99,6 +104,7 @@ fn example(setting: &str) -> &'static str {
     match setting {
         "pem" => r#"'["signer.pem", "signer.key"]'"#,
         "command" => r#"'["aws", "kms", "sign", "--message", "fileb://{digest}"]'"#,
+        "artifact-signing" => r#"'{ endpoint = "https://eus.codesigning.azure.net", account = "contoso", profile = "contoso-public" }'"#,
         _ => r#"'{ library = "/usr/lib/softhsm/libsofthsm2.so", token = "signing", key = "code" }'"#,
     }
 }
@@ -156,8 +162,8 @@ pub fn settings(table: &serde_json::Value, crate_dir: &Path, flags: &[(String, s
     };
     let takes_certificate = matches!(source, KeySource::Command { .. } | KeySource::Pkcs11 { .. });
     match (&certificate, takes_certificate) {
-        (None, true) => return Err(Error::msg(format!("a {} key needs certificate: a PEM, DER or PKCS#7 file with the signer's certificate and the chain to include", sources[0]))),
-        (Some(_), false) => return Err(Error::msg(format!("certificate gives the certificates of a command or pkcs11 key; a {} key comes with its own", sources[0]))),
+        (None, true) => return Err(Error::msg(format!("{} needs certificate: a PEM, DER or PKCS#7 file with the signer's certificate and the chain to include", a_key(sources[0])))),
+        (Some(_), false) => return Err(Error::msg(format!("certificate gives the certificates of a command or pkcs11 key; {} comes with its own", a_key(sources[0])))),
         _ => {}
     }
     let timestamp_url = match get("timestamp-url") {
@@ -192,10 +198,11 @@ pub fn settings(table: &serde_json::Value, crate_dir: &Path, flags: &[(String, s
             other => return Err(Error::msg(format!("{} is {other:?}; it takes \"pwrs\" or \"openauthenticode\"", g.name))),
         },
     };
-    if openauthenticode && takes_certificate {
+    let key_elsewhere = takes_certificate || matches!(source, KeySource::ArtifactSigning { .. });
+    if openauthenticode && key_elsewhere {
         return Err(Error::msg(format!(
-            "signer \"openauthenticode\" cannot sign with a {} key: OpenAuthenticode takes only a certificate that has its key. Give pfx, pem or store, or leave signer at \"pwrs\"",
-            sources[0]
+            "signer \"openauthenticode\" cannot sign with {}: OpenAuthenticode takes only a certificate that has its key. Give pfx, pem or store, or leave signer at \"pwrs\"",
+            a_key(sources[0])
         )));
     }
     Ok(Some(Settings { source, password_env, certificate, timestamp_url, hash, catalog, openauthenticode }))
@@ -219,6 +226,12 @@ fn texts(g: &Given) -> Result<Vec<String>, Error> {
             .collect(),
         other => Err(Error::msg(format!("{} is {other}; it takes a list of text", g.name))),
     }
+}
+
+/// A key source as a message names it: "a pfx key", "an artifact-signing key".
+fn a_key(source: &str) -> String {
+    let article = if source.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    format!("{article} {source} key")
 }
 
 fn key_source(source: &str, g: &Given) -> Result<KeySource, Error> {
@@ -249,20 +262,44 @@ fn key_source(source: &str, g: &Given) -> Result<KeySource, Error> {
             }
             Ok(KeySource::Command { args: command, dir: g.base.clone() })
         }
-        _pkcs11 => {
-            let map = g.value.as_object().ok_or_else(|| Error::msg(format!("{} is {}; it takes a table with library, token and key, such as {}", g.name, g.value, example("pkcs11"))))?;
-            if let Some(stray) = map.keys().find(|k| !["library", "token", "key"].contains(&k.as_str())) {
-                return Err(Error::msg(format!("{} sets `{stray}`, which is not one of library, token, key", g.name)));
+        "artifact-signing" => {
+            let map = table(g, "artifact-signing", &["endpoint", "account", "profile"])?;
+            let endpoint = field(g, map, "endpoint")?;
+            if !endpoint.starts_with("https://") {
+                return Err(Error::msg(format!(
+                    "{} sets endpoint to {endpoint:?}; it takes the https address of the account's region, such as https://eus.codesigning.azure.net",
+                    g.name
+                )));
             }
-            let field = |name: &str| -> Result<String, Error> {
-                match map.get(name) {
-                    Some(serde_json::Value::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
-                    Some(other) => Err(Error::msg(format!("{} sets {name} to {other}; it takes text", g.name))),
-                    None => Err(Error::msg(format!("{} has no {name}", g.name))),
-                }
-            };
-            Ok(KeySource::Pkcs11 { library: g.base.join(field("library")?), token: field("token")?, key: field("key")? })
+            Ok(KeySource::ArtifactSigning { endpoint: endpoint.trim_end_matches('/').to_string(), account: field(g, map, "account")?, profile: field(g, map, "profile")? })
         }
+        _pkcs11 => {
+            let map = table(g, "pkcs11", &["library", "token", "key"])?;
+            Ok(KeySource::Pkcs11 { library: g.base.join(field(g, map, "library")?), token: field(g, map, "token")?, key: field(g, map, "key")? })
+        }
+    }
+}
+
+/// The table `g` gives for the key source `source`, refused when it is not
+/// a table or sets a key other than `keys`.
+fn table<'g>(g: &'g Given, source: &str, keys: &[&str]) -> Result<&'g serde_json::Map<String, serde_json::Value>, Error> {
+    let (last, rest) = keys.split_last().ok_or_else(|| Error::msg(format!("the {source} table names no keys")))?;
+    let map = g
+        .value
+        .as_object()
+        .ok_or_else(|| Error::msg(format!("{} is {}; it takes a table with {} and {last}, such as {}", g.name, g.value, rest.join(", "), example(source))))?;
+    if let Some(stray) = map.keys().find(|k| !keys.contains(&k.as_str())) {
+        return Err(Error::msg(format!("{} sets `{stray}`, which is not one of {}", g.name, keys.join(", "))));
+    }
+    Ok(map)
+}
+
+/// The text `name` holds in a key source's table.
+fn field(g: &Given, map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<String, Error> {
+    match map.get(name) {
+        Some(serde_json::Value::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
+        Some(other) => Err(Error::msg(format!("{} sets {name} to {other}; it takes text", g.name))),
+        None => Err(Error::msg(format!("{} has no {name}", g.name))),
     }
 }
 
@@ -281,6 +318,7 @@ fn settings_json(folder: &Path, module: &str, s: &Settings) -> serde_json::Value
             ("command", serde_json::json!(args))
         }
         KeySource::Pkcs11 { library, token, key } => ("pkcs11", serde_json::json!({ "library": path(library), "token": token, "key": key })),
+        KeySource::ArtifactSigning { endpoint, account, profile } => ("artifact-signing", serde_json::json!({ "endpoint": endpoint, "account": account, "profile": profile })),
     };
     map.insert("source".into(), source.into());
     map.insert(source.into(), value);
@@ -397,6 +435,14 @@ mod tests {
             .expect("settings");
         assert_eq!(token.source, KeySource::Pkcs11 { library: Path::new("crate").join("softhsm2.dll"), token: "signing".into(), key: "code".into() });
         assert_eq!((token.catalog, token.timestamp_url.as_deref()), (true, Some("http://127.0.0.1:8080/")));
+        let service = read(r#"{ "artifact-signing": { "endpoint": "https://eus.codesigning.azure.net/", "account": "contoso", "profile": "contoso-public" } }"#, &[])
+            .expect("artifact-signing")
+            .expect("settings");
+        assert_eq!(service.source, KeySource::ArtifactSigning { endpoint: "https://eus.codesigning.azure.net".into(), account: "contoso".into(), profile: "contoso-public".into() });
+        let flagged_service = read("null", &[("artifact-signing", Some(r#"{ endpoint = "https://eus.codesigning.azure.net", account = "contoso", profile = "contoso-public" }"#)), ("password-env", Some("SIGNING_TOKEN"))])
+            .expect("artifact-signing flag")
+            .expect("settings");
+        assert_eq!((&flagged_service.source, flagged_service.password_env.as_deref()), (&service.source, Some("SIGNING_TOKEN")));
     }
 
     #[test]
@@ -411,7 +457,7 @@ mod tests {
     #[test]
     fn every_setting_out_of_shape_is_refused_naming_it() {
         refused(r#"{ "pfx": "a.pfx", "store": "0123456789abcdef0123456789abcdef01234567" }"#, &[], "name 2 keys, pfx and store; give one");
-        refused(r#"{ "hash": "sha256" }"#, &[], "name no key: give one of pfx, pem, store, command, pkcs11");
+        refused(r#"{ "hash": "sha256" }"#, &[], "name no key: give one of pfx, pem, store, command, pkcs11, artifact-signing");
         refused(r#"{ "pfx": "a.pfx", "key": "x" }"#, &[], "[package.metadata.pwrs.signing] sets `key`, which is not one of");
         refused(r#"{ "pem": ["only.pem"] }"#, &[], "takes two files, the certificates and the key");
         refused(r#"{ "store": "not-a-thumbprint" }"#, &[], "40 hexadecimal digits");
@@ -426,6 +472,24 @@ mod tests {
         refused(r#"{ "pfx": "a.pfx", "catalog": "yes" }"#, &[], "it takes true or false");
         refused(r#"{ "pfx": "a.pfx", "signer": "signtool" }"#, &[], r#"it takes "pwrs" or "openauthenticode""#);
         refused(r#"{ "command": ["sign-tool", "{digest}"], "certificate": "c.pem", "signer": "openauthenticode" }"#, &[], "OpenAuthenticode takes only a certificate that has its key");
+        refused(r#"{ "artifact-signing": "contoso" }"#, &[], "it takes a table with endpoint, account and profile");
+        refused(r#"{ "artifact-signing": { "endpoint": "https://eus.codesigning.azure.net", "account": "contoso" } }"#, &[], "[package.metadata.pwrs.signing] artifact-signing has no profile");
+        refused(
+            r#"{ "artifact-signing": { "endpoint": "https://eus.codesigning.azure.net", "account": "contoso", "profile": "contoso-public", "region": "eus" } }"#,
+            &[],
+            "sets `region`, which is not one of endpoint, account, profile",
+        );
+        refused(r#"{ "artifact-signing": { "endpoint": "eus.codesigning.azure.net", "account": "contoso", "profile": "contoso-public" } }"#, &[], "it takes the https address of the account's region");
+        refused(
+            r#"{ "artifact-signing": { "endpoint": "https://eus.codesigning.azure.net", "account": "contoso", "profile": "contoso-public" }, "certificate": "c.pem" }"#,
+            &[],
+            "an artifact-signing key comes with its own",
+        );
+        refused(
+            r#"{ "artifact-signing": { "endpoint": "https://eus.codesigning.azure.net", "account": "contoso", "profile": "contoso-public" }, "signer": "openauthenticode" }"#,
+            &[],
+            "cannot sign with an artifact-signing key",
+        );
         refused(r#"["pfx"]"#, &[], "it is a table of the signing settings");
     }
 
@@ -436,6 +500,10 @@ mod tests {
         assert_eq!(flag_value("pfx", Some("signer.pfx")).expect("pfx"), json(r#""signer.pfx""#));
         assert_eq!(flag_value("pem", Some(r#"["a.pem", "a.key"]"#)).expect("pem"), json(r#"["a.pem", "a.key"]"#));
         assert_eq!(flag_value("pkcs11", Some(r#"{ library = "p.so", token = "t", key = "k" }"#)).expect("pkcs11"), json(r#"{ "library": "p.so", "token": "t", "key": "k" }"#));
+        assert_eq!(
+            flag_value("artifact-signing", Some(r#"{ endpoint = "https://eus.codesigning.azure.net", account = "contoso", profile = "contoso-public" }"#)).expect("artifact-signing"),
+            json(r#"{ "endpoint": "https://eus.codesigning.azure.net", "account": "contoso", "profile": "contoso-public" }"#)
+        );
         let e = flag_value("command", Some("sign-tool {digest}")).expect_err("not a TOML value");
         assert!(e.to_string().contains("--command takes its value as Cargo.toml writes it"), "{e}");
         assert!(flag_value("hash", None).expect_err("no value").to_string().contains("--hash takes a value"));
@@ -461,5 +529,15 @@ mod tests {
         let command = Settings { source: KeySource::Command { args: vec!["sign.sh".into(), "{digest}".into()], dir: PathBuf::from("crate") }, ..s };
         let v = settings_json(Path::new("Demo"), "Demo", &command);
         assert_eq!((v["source"].as_str(), v["command"][0].as_str(), v["command_dir"].as_str()), (Some("command"), Some("sign.sh"), Some("crate")));
+        let service = Settings {
+            source: KeySource::ArtifactSigning { endpoint: "https://eus.codesigning.azure.net".into(), account: "contoso".into(), profile: "contoso-public".into() },
+            certificate: None,
+            ..command
+        };
+        let v = settings_json(Path::new("Demo"), "Demo", &service);
+        assert_eq!(
+            (v["source"].as_str(), v["artifact-signing"]["endpoint"].as_str(), v["artifact-signing"]["profile"].as_str()),
+            (Some("artifact-signing"), Some("https://eus.codesigning.azure.net"), Some("contoso-public"))
+        );
     }
 }

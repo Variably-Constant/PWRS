@@ -17,7 +17,7 @@ Set-Content empty.txt "" -NoNewline
 
 In chapter 2 a missing file stopped the command: `?` returned the failure, and the files after it were never read. When one input fails and the others can still be done, the PowerShell way is to report the failure and go on. The new `resolve_files` function does that for names that match nothing:
 
-```rust
+```rust,ignore
         match ps.resolve_path(name, literal) {
             Ok(found) => files.extend(found),
             Err(cause) => ps.write_error(
@@ -60,7 +60,7 @@ PowerShell 7 shows an error as the command's name and the message. Windows Power
 
 `count_lines` does the same for a file that cannot be read, so a file that is not text is reported and the next one is still counted:
 
-```rust
+```rust,ignore
         Err(e) => {
             let error = match e.kind() {
                 std::io::ErrorKind::NotFound => PsError::new(ErrorCategory::ObjectNotFound, "FileNotFound", format!("cannot find {name}")),
@@ -116,11 +116,11 @@ An error that must end the command whatever the caller asked for, because nothin
 
 The verbose stream is for a running account of what the command is doing, shown when the caller asks for it with `-Verbose`. The warning stream is for something that looks wrong but does not stop the work, and it is shown unless the caller turns it off. `count_lines` uses both:
 
-```rust
+```rust,ignore
     pwrs::verbose!(ps, "reading {name}")?;
 ```
 
-```rust
+```rust,ignore
     if text.is_empty() {
         pwrs::warning!(ps, "{name} is empty")?;
     }
@@ -146,7 +146,7 @@ fruit.txt: 3
 
 When a command takes a while, a progress bar tells the person it is still working. `ps.progress` writes one: an id for the bar, a line saying what the work is, a line saying where it stands, and how far along it is, from 0 to 100. A negative percentage ends the bar.
 
-```rust
+```rust,ignore
         for (done, file) in files.iter().enumerate() {
             if ps.stopping() {
                 return Ok(());
@@ -154,7 +154,7 @@ When a command takes a while, a progress bar tells the person it is still workin
             ps.progress(1, "Counting lines", &file_name(file), (done * 100 / files.len()) as i32)?;
 ```
 
-```rust
+```rust,ignore
         ps.progress(1, "Counting lines", "done", -1)
 ```
 
@@ -190,7 +190,7 @@ The loop above also checks `ps.stopping()`. It turns true when the person presse
 
 Output is for scripts: it goes down the pipeline. Sometimes a command is meant only to show something to a person, and then it writes to the console instead, the way `Write-Host` does. `ps.write_host` takes the text, a text color and a background color, each `None` for the console's own, and whether to stay on the same line:
 
-```rust
+```rust,ignore
             let color = if lines == 0 { ConsoleColor::Yellow } else { ConsoleColor::Cyan };
             ps.write_host(&format!("{:<12}", file_name(&file)), Some(color), None, true)?;
             ps.write_host(&format!("{lines} lines"), None, None, false)?;
@@ -228,11 +228,11 @@ True
 
 A command that changes something should let the person see what it would do first, and let them confirm each change when they want to. `supports_should_process` in `#[cmdlet(...)]` gives the command PowerShell's `-WhatIf` and `-Confirm` parameters, and the body calls `ps.should_process` before each change:
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Remove", noun = "FileFactsEmpty", supports_should_process, confirm_impact = "Medium", default_parameter_set = "Path")]
 ```
 
-```rust
+```rust,ignore
             if std::fs::metadata(&file)?.len() == 0 && ps.should_process(&file_name(&file), "Remove the empty file")? {
                 std::fs::remove_file(&file)?;
             }

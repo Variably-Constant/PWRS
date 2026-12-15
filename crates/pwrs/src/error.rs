@@ -85,12 +85,25 @@ impl ErrorCategory {
     }
 }
 
+/// An error for PowerShell, which the runtime makes into an `ErrorRecord`
+/// carrying its message, id, category and target. A cmdlet writes it
+/// with `WriteError`, or with `ThrowTerminatingError` once
+/// [`PsError::terminating`] marks it. Build one with [`PsError::new`] and
+/// the `with_` methods; `?` makes one from a [`std::io::Error`].
 #[derive(Debug)]
 pub struct PsError {
+    /// The record's message, the Message of the exception it carries.
     pub message: String,
+    /// The record's error id, from which PowerShell makes its
+    /// `FullyQualifiedErrorId`.
     pub error_id: String,
+    /// The record's category.
     pub category: ErrorCategory,
+    /// The object the error is about, the record's `TargetObject`; see
+    /// [`PsError::with_target`].
     pub target: Option<PsObject>,
+    /// Raised through `ThrowTerminatingError` when true, through
+    /// `WriteError` when false; see [`PsError::terminating`].
     pub terminating: bool,
     /// Text the record has beyond its one-line message, such as a
     /// cause chain or a backtrace: the record's exception gets an
@@ -104,9 +117,13 @@ pub struct PsError {
     pub exception: Option<String>,
 }
 
+/// What a cmdlet body, a provider and most of this crate's calls return,
+/// its error a [`PsError`].
 pub type PsResult<T> = Result<T, PsError>;
 
 impl PsError {
+    /// A non-terminating error with this category, id and message, and
+    /// no target, details or exception type.
     pub fn new(category: ErrorCategory, error_id: impl Into<String>, message: impl Into<String>) -> Self {
         PsError { message: message.into(), error_id: error_id.into(), category, target: None, terminating: false, details: None, exception: None }
     }
@@ -117,6 +134,8 @@ impl PsError {
         self
     }
 
+    /// Names the object the error is about, which the record carries as
+    /// its `TargetObject`.
     pub fn with_target(mut self, target: PsObject) -> Self {
         self.target = Some(target);
         self

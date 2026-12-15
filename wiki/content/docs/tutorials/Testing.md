@@ -9,7 +9,7 @@ FileFacts has ten commands now, and any change from here on could break one of t
 
 Code that only computes, such as how `TextFacts::of` detects line endings, how `WordIndex` finds a word, or how `hash_file` stops, needs no PowerShell to test. A module tests it the way any Rust crate does, in a `#[cfg(test)]` module at the end of `src/lib.rs`, which is compiled only for tests:
 
-```rust
+```rust,ignore
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,46 +130,48 @@ The whole file, 26 tests, is at the end of this chapter.
 
 ```text
 PS> cargo pwrs test
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
-     Running unittests src\lib.rs (target\debug\deps\file_facts-481289612ae37c2a.exe)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running unittests src\lib.rs (target\debug\deps\file_facts-69e99283043ce42d.exe)
 
 running 4 tests
 test tests::lines_words_and_bytes_are_counted ... ok
-test tests::the_index_finds_a_word_in_any_case ... ok
 test tests::line_endings_are_told_apart ... ok
+test tests::the_index_finds_a_word_in_any_case ... ok
 test tests::a_stop_before_the_first_read_gives_no_hash ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
 pwrs: file-facts declares no `authors`; the manifest says Author = 'pwrs', which cargo pwrs publish refuses
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
 pwrs: Pester in pwsh
+pwrs: Pester file FileFacts.Tests.ps1
 
 Running tests from 1 files.
 What if: Performing the operation "Make 1 replacements" on target "notes.txt".
 What if: Performing the operation "Remove the copy of fruit.txt" on target "copy.txt".
 What if: Performing the operation "Remove the empty file" on target "empty.txt".
 What if: Performing the operation "Remove the empty file" on target "empty.txt".
-[+] C:\Temp\pwrs-tutorial\file-facts\tests\FileFacts.Tests.ps1 1.01s (26 tests)
-Tests completed in 1.02s
+[+] C:\Projects\file-facts\tests\FileFacts.Tests.ps1 763ms (26 tests)
+Tests completed in 771ms
 Tests Passed: 26, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
-pwrs pester host=7.6.7 pester=6.2.0 passed=26 failed=0
+pwrs pester host=7.7.1 pester=6.2.0 passed=26 failed=0
 pwrs: Pester in Windows PowerShell
+pwrs: Pester file FileFacts.Tests.ps1
 
 Running tests from 1 files.
 What if: Performing the operation "Make 1 replacements" on target "notes.txt".
 What if: Performing the operation "Remove the copy of fruit.txt" on target "copy.txt".
 What if: Performing the operation "Remove the empty file" on target "empty.txt".
 What if: Performing the operation "Remove the empty file" on target "empty.txt".
-[+] C:\Temp\pwrs-tutorial\file-facts\tests\FileFacts.Tests.ps1 1.24s (26 tests)
-Tests completed in 1.26s
+[+] C:\Projects\file-facts\tests\FileFacts.Tests.ps1 1.06s (26 tests)
+Tests completed in 1.08s
 Tests Passed: 26, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=26 failed=0
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=26 failed=0
 pwrs: surface check: every cmdlet ran, every pipeline parameter took a record, every ShouldProcess cmdlet called should_process
 ```
 
-The `What if:` lines come from the suite's own `-WhatIf` tests, whose commands say what they would do. Each `pwrs pester` line is one host's summary: its version, Pester's version and the counts. A test that fails makes the whole command fail.
+The `What if:` lines come from the suite's own `-WhatIf` tests, whose commands say what they would do. Each `pwrs: Pester file` line names the test file Pester runs next, so a test that never returns is named by its file. Each `pwrs pester` line is one host's summary: its version, Pester's version and the counts. A test that fails makes the whole command fail.
 
 ## What no test exercised
 
@@ -201,7 +203,7 @@ A finding never fails the command. Each one is either a missing test or code tha
 <summary>The files of the crate after this chapter</summary>
 
 <!-- file: src/lib.rs -->
-```rust
+```rust,ignore
 use pwrs::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

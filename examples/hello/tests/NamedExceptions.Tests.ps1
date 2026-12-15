@@ -16,6 +16,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
     $script:missing = Join-Path $TestDrive 'nothing-here'
     $script:notFound = 'System.Management.Automation.ItemNotFoundException'
 
@@ -110,7 +111,7 @@ Describe 'a binder refusal whose error names its exception' {
 Describe 'a job whose error names its exception' {
     It 'writes a record with that exception and fails with it as the reason' {
         $job = Start-RustCount 5 -FailAfter 2 -Exception System.TimeoutException
-        $null = Wait-Job $job -Timeout 120
+        Wait-BoundedJob $job 60 'a job that fails with a named exception'
         $job.State | Should -Be 'Failed'
         $job.JobStateInfo.Reason | Should -BeOfType [System.TimeoutException]
         $job.JobStateInfo.Reason.Message | Should -BeExactly '[HelloCountFailed] failed after 2 numbers'

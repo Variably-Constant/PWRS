@@ -7,7 +7,7 @@ A cmdlet's Rust work can run as a PowerShell job: on a thread of its own, while 
 
 ## Starting a job
 
-```rust
+```rust,ignore
 fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
     let count = self.count;
     let job = ps.start_job(Some("Count"), move |job| {
@@ -49,7 +49,7 @@ That second removal runs while the job is announcing its final state. A `RustJob
 
 A type implementing `JobBody` is the same work with a name of its own, for `ps.start_job_body`:
 
-```rust
+```rust,ignore
 struct SumWork {
     numbers: Vec<i64>,
 }
@@ -70,6 +70,7 @@ A closure is a `JobBody` too. `start_job` takes it as a closure so the compiler 
 `Streams` is what `Pipeline` and `JobContext` have in common: `write`, `write_object`, `write_enumerated`, `write_error`, the four message streams and their macros, `write_progress` and `stopping`. Work written against it runs in either place:
 
 ```rust
+# use pwrs::prelude::*;
 fn squares(count: i64, out: &impl Streams) -> PsResult<()> {
     for n in 1..=count {
         out.write(n * n)?;
@@ -82,7 +83,7 @@ fn squares(count: i64, out: &impl Streams) -> PsResult<()> {
 
 `#[cmdlet(as_job)]` gives the cmdlet an `-AsJob` switch, and `ps.as_job()?` returns whether the caller gave it. The cmdlet starts the job itself, so you choose what runs there:
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Get", noun = "RustSquares", as_job)]
 #[derive(Default)]
 pub struct GetRustSquares {
@@ -105,7 +106,7 @@ impl Cmdlet for GetRustSquares {
 
 `#[cmdlet(as_job = "runtime")]` has the runtime run `-AsJob` instead, for a cmdlet that is `Clone` and implements `CmdletJob` beside `Cmdlet`. With `-AsJob`, one job runs the whole invocation on its thread, and the job is the command's output: `begin_job` once, then `process_job` for each record in order, each with that record's parameters and the instance's state so far, then `end_job` once input ends. Without `-AsJob`, the `Cmdlet` phases run as usual.
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "Add", noun = "RustTotal", as_job = "runtime")]
 #[derive(Default, Clone)]
 pub struct AddRustTotal {

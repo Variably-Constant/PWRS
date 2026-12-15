@@ -91,7 +91,7 @@ Cargo prints its own lines while it compiles. The last two lines are from `cargo
 
 ```text
 pwrs: file-facts declares no `authors`; the manifest says Author = 'pwrs', which cargo pwrs publish refuses
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
 ```
 
 The first line is a warning. The module's manifest takes its author from `authors` in `Cargo.toml`, which the new crate leaves commented out, so the manifest names `pwrs` instead, and publishing refuses a module like that. It does not stop anything until then; chapter 9 sets it.
@@ -245,7 +245,7 @@ keywords = ["powershell"]
 crate-type = ["cdylib"]
 
 [dependencies]
-pwrs = { package = "PoWerRuSt", version = "1.1.0" }
+pwrs = { package = "PoWerRuSt", version = "1.2.0" }
 
 # Whole-program LTO and one codegen unit so pwrs inlines into the
 # cmdlet body. Leave panic = "unwind" as it is: pwrs catches panics at the

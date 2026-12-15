@@ -13,7 +13,12 @@ use pwrs_sys::{
     PS_TYPE_OBJECT, PS_TYPE_STRING, PS_TYPE_U16, PS_TYPE_U32, PS_TYPE_U64, PS_TYPE_U8,
 };
 
+/// A Rust value read from a managed object, such as a cmdlet's
+/// parameter, a pipeline record, or the value a .NET call returns.
 pub trait FromPs: Sized {
+    /// Reads the value from `obj`. This crate's implementations fail with
+    /// a `PwrsConversionError` naming the type they needed when `obj` is
+    /// not one they can read.
     fn from_ps(obj: &PsObject) -> PsResult<Self>;
 
     /// A `Vec<Self>` from an array, `IList` or `IEnumerable`; `$null`
@@ -25,11 +30,14 @@ pub trait FromPs: Sized {
     }
 }
 
+/// A Rust value made into a managed object, such as a cmdlet's output,
+/// a property's value, or an argument a .NET call takes.
 pub trait IntoPs: Sized {
     /// True when `write` should enumerate the produced object.
     const ENUMERATE: bool = false;
     /// Element type of the CLR array a `Vec<Self>` becomes.
     const TYPE_TAG: PsTypeTag = PS_TYPE_OBJECT;
+    /// Makes the managed object.
     fn into_ps(self) -> PsResult<PsObject>;
 
     /// The array a `Vec<Self>` becomes. The default sets each element

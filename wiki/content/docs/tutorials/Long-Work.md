@@ -19,8 +19,8 @@ Rust's `sha2` crate does the hashing. A module adds crates the way any Rust crat
 
 ```toml
 [dependencies]
-pwrs = { package = "PoWerRuSt", version = "1.1.0" }
-sha2 = "0.11.1"
+pwrs = { package = "PoWerRuSt", version = "1.2.0" }
+sha2 = "0.11.3"
 ```
 
 `cargo pwrs build` copies the license of every crate the module links into a notices file beside its library, and refuses to build when a crate declares no license or one outside the list a module allows; [Shipping](../shipping/) says more.
@@ -29,7 +29,7 @@ sha2 = "0.11.1"
 
 When files are piped in, `process` sees them one at a time, which leaves nothing to spread over the processors. So `Get-FileFactsHash` only collects them in `process`, and hashes them all in `end`:
 
-```rust
+```rust,ignore
     fn process(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let found = resolve_files(ps, &self.path, &self.literal_path)?;
         self.files.extend(found);
@@ -37,7 +37,7 @@ When files are piped in, `process` sees them one at a time, which leaves nothing
     }
 ```
 
-```rust
+```rust,ignore
         ps.par_map_with(files, Order::Input, move |file, w| {
             let hashed = hash_file(&file, || w.stopping());
             let count = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -59,7 +59,7 @@ When files are piped in, `process` sees them one at a time, which leaves nothing
 
 PowerShell lets only the pipeline thread write to its streams. A worker thread writes through the `Worker` it is given instead: `w.write_progress`, `w.write_error`, `w.warning`, `w.verbose` and the rest send their record to the pipeline thread, which writes it. Each worker counts the files done in an `AtomicUsize` they share, so the progress bar says how many of all the files are finished. Progress sent faster than the console draws it costs nothing extra: of the records waiting at one time, only the latest for each bar is written. After `par_map_with` returns, the pipeline thread ends the bar itself:
 
-```rust
+```rust,ignore
         if total > 0 {
             ps.write_progress(&Progress::new(1, "Hashing files", "done").completed())?;
         }
@@ -69,7 +69,7 @@ PowerShell lets only the pipeline thread write to its streams. A worker thread w
 
 A command that runs workers does not end until every one of them has returned, so a worker partway through a large file would make Ctrl+C wait until it reached the end. `hash_file` reads a megabyte at a time instead, and before each read calls `stop`, the check it is given. `Get-FileFactsHash` passes it `|| w.stopping()`, which returns true soon after the person presses Ctrl+C, and the worker then stops reading the file. `par_map_with` starts no new file after a stop:
 
-```rust
+```rust,ignore
 fn hash_file(path: &str, stop: impl Fn() -> bool) -> std::io::Result<Option<FileHash>> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
@@ -109,7 +109,7 @@ veg.txt      10 078dde30f7246e7127610d453bbfa8e90684398d2313b54b966c6e7525537d81
 
 `Find-FileFactsDuplicate` takes the `FileFacts.FileHash` objects `Get-FileFactsHash` writes. A parameter can be of one of the module's own classes; PowerShell passes the object in, and Rust reads it property by property:
 
-```rust
+```rust,ignore
     /// A file's hash, from Get-FileFactsHash.
     #[param(mandatory, position = 0, value_from_pipeline)]
     pub input_object: FileHash,
@@ -149,7 +149,7 @@ The console is busy with `Get-FileFactsHash` until the last file is hashed. `Sta
 
 `ps.events()` gives the engine events of the session the command runs in. Unlike the pipeline, the `PsEvents` it returns can move to another thread and raise events from there, after the command has returned too:
 
-```rust
+```rust,ignore
     fn end(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         let files = std::mem::take(&mut self.files);
         let events = ps.events()?;
@@ -282,8 +282,8 @@ keywords = ["powershell"]
 crate-type = ["cdylib"]
 
 [dependencies]
-pwrs = { package = "PoWerRuSt", version = "1.1.0" }
-sha2 = "0.11.1"
+pwrs = { package = "PoWerRuSt", version = "1.2.0" }
+sha2 = "0.11.3"
 
 # Whole-program LTO and one codegen unit so pwrs inlines into the
 # cmdlet body. Leave panic = "unwind" as it is: pwrs catches panics at the
@@ -295,7 +295,7 @@ panic = "unwind"
 ```
 
 <!-- file: src/lib.rs -->
-```rust
+```rust,ignore
 use pwrs::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

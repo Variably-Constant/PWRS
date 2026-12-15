@@ -82,6 +82,14 @@ Describe 'a PsString parameter' {
         }
     }
 
+    It 'takes an empty string under allow_empty_string, as [AllowEmptyString()] lets a compiled cmdlet''s' {
+        $parameter = (Get-Command Measure-RustStringLength).Parameters['InputObject']
+        $parameter.ParameterType | Should -Be ([string])
+        @($parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.AllowEmptyStringAttribute] }).Count | Should -Be 1
+        Measure-RustStringLength '' | Should -Be 0
+        Measure-RustStringLength 'abc' | Should -Be 3
+    }
+
     It 'holds the caller''s own string, by position, by pipeline and in an array' {
         $text = 'abc' * 10000
         $first = 'first'

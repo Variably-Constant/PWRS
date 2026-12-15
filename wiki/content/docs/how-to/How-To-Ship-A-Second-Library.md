@@ -49,7 +49,7 @@ The library counts as the module's in every check the module's own library has:
 
 ## Load it from Rust
 
-```rust
+```rust,ignore
 let plugins = pwrs::library_folder("plugins")?;
 ```
 

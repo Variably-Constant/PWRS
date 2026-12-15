@@ -10,6 +10,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'A class that is a list through count and item' {
@@ -154,13 +155,13 @@ Describe 'A class ordered and compared through compare, equals and hash' {
         try {
             $r1 = $one.BeginInvoke()
             $r2 = $two.BeginInvoke()
-            $r1.AsyncWaitHandle.WaitOne(60000) | Should -BeTrue
-            $r2.AsyncWaitHandle.WaitOne(60000) | Should -BeTrue
-            $one.EndInvoke($r1) | Should -Be -2000
-            $two.EndInvoke($r2) | Should -Be 2000
+            Receive-Bounded $one $r1 'the first thread to order the pair 2000 times' | Should -Be -2000
+            Receive-Bounded $two $r2 'the second thread to order the pair 2000 times' | Should -Be 2000
         } finally {
-            $one.Dispose()
-            $two.Dispose()
+            # A [PowerShell] whose call never ended is left undisposed:
+            # disposing it would wait on that call.
+            if (Test-ShellDone $one) { $one.Dispose() }
+            if (Test-ShellDone $two) { $two.Dispose() }
         }
     }
 }

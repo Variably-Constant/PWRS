@@ -10,7 +10,7 @@ The build tool. Source: `crates/cargo-pwrs/src/*.rs`, `crates/cargo-pwrs/scripts
 ```text
 cargo pwrs <build|test|publish|sign|new|toolchain> [--release] [--target <triple>] [--features <a,b>] [--all-features] [--debug-symbols] [--package <name>] [--manifest-dir <dir>] [--dry-run] [--cpu-tiers <x86-64,x86-64-v3,...>] [--pwrs <dependency spec>] [<new dir>]
 cargo pwrs publish --folder <module dir> [--release] [--dry-run]
-cargo pwrs sign [--folder <module dir>] [--pfx <file> | --pem <'["certs", "key"]'> | --store <thumbprint> | --command <'["program", "args"]'> | --pkcs11 <'{ library = "...", token = "...", key = "..." }'>] [--password-env <name>] [--certificate <file>] [--timestamp-url <url>] [--hash <sha256|sha384|sha512>] [--catalog] [--signer <pwrs|openauthenticode>]
+cargo pwrs sign [--folder <module dir>] [--pfx <file> | --pem <'["certs", "key"]'> | --store <thumbprint> | --command <'["program", "args"]'> | --pkcs11 <'{ library = "...", token = "...", key = "..." }'> | --artifact-signing <'{ endpoint = "...", account = "...", profile = "..." }'>] [--password-env <name>] [--certificate <file>] [--timestamp-url <url>] [--hash <sha256|sha384|sha512>] [--catalog] [--signer <pwrs|openauthenticode>]
 cargo pwrs merge <into module dir> <from module dir>...
 ```
 
@@ -28,7 +28,7 @@ cargo pwrs merge <into module dir> <from module dir>...
 | `--cpu-tiers` | test | runs the Pester suites once more under each x86-64 level listed; see [`test`](#test) |
 | `--dry-run` | publish | package only |
 | `--folder` | publish, sign | the module folder to publish or sign unchanged, such as one `merge` joined from several platforms' builds; nothing is built. `publish --folder` takes only `--release` and `--dry-run` besides; `sign --folder` takes only `--manifest-dir`, `--package` and the signing settings. See [`publish`](#publish) and [`sign`](#sign) |
-| `--pfx`, `--pem`, `--store`, `--command`, `--pkcs11`, `--password-env`, `--certificate`, `--timestamp-url`, `--hash`, `--catalog`, `--signer` | sign, publish | each replaces the setting of the same name in `[package.metadata.pwrs.signing]`, and a key flag (the first five) replaces the table's key. A flag takes its value as `Cargo.toml` writes it, and `--catalog` alone means true. See [`sign`](#sign) |
+| `--pfx`, `--pem`, `--store`, `--command`, `--pkcs11`, `--artifact-signing`, `--password-env`, `--certificate`, `--timestamp-url`, `--hash`, `--catalog`, `--signer` | sign, publish | each replaces the setting of the same name in `[package.metadata.pwrs.signing]`, and a key flag (the first six) replaces the table's key. A flag takes its value as `Cargo.toml` writes it, and `--catalog` alone means true. See [`sign`](#sign) |
 | `--pwrs` | new | the `pwrs` dependency written into the new `Cargo.toml`, in one of three forms: a TOML dependency value, such as `{ path = "../pwrs/crates/pwrs" }` or `"1.0.0"`; the path of the PoWerRuSt crate's folder, one with a `Cargo.toml`, written as an absolute `path`; or a version, such as `1.0.0` or `^1.0`. Each is written naming the package, `package = "PoWerRuSt"`, because crates.io has an unrelated `pwrs`; a table that already names a package is written as given. Any other value is refused, naming the three forms, before any file is written. The default is `{ package = "PoWerRuSt", version = "<this tool's version>" }`, which takes the version from `cargo-pwrs` itself because the workspace publishes the two together |
 
 A command refuses each flag it does not use, naming the flags and the command, and exits 2 with the usage text. `merge` and `toolchain` take no flag.
@@ -54,7 +54,7 @@ Every subcommand exits 0 when it succeeds. A failure prints `cargo-pwrs: <what f
 1. `cargo metadata --no-deps` in the manifest directory; the package is the one whose manifest path matches, or `--package`. It must have a `cdylib` target, and each name `[package.metadata.pwrs] helpers` lists must be one of its `[[bin]]` targets; a name that is not stops the build, named. See [How To Ship A Helper Executable](../how-to/How-To-Ship-A-Helper-Executable.md).
 2. `cargo build -p <package> [--release] [--target <triple>]`, which builds the package's `[[bin]]` targets with its library, for the same target and profile, and a second build for the host when the triple is not the host's. A GNU/Linux triple with a glibc version after a dot, as cargo-zigbuild spells it (`x86_64-unknown-linux-gnu.2.35`), is built by `cargo zigbuild` instead, which links the library against that glibc's symbols; the other steps use the triple without the version. It needs cargo-zigbuild and zig on `PATH`.
 3. Loads the host's library and calls `pwrs_module_descriptor`; the JSON must declare `abi` 1, and two classes it lists under one name, compared without regard to case, stop the build, named with their Rust paths. Then reads every class record out of the built library. Each `#[psclass]` and `#[psenum]` type's id lookup contains `PWRS-CLASS/1`, its name and its Rust path, so the library has one for every class whose values it can write, listed or not. A cross-built library is read the same way. A class the descriptor does not list, under a name another class has, stops the build, naming both; one under a name of its own is named in a warning.
-4. Ensures the toolchain (below). For a module with a cmdlet declared with `wraps`, reads each command it wraps. One of PowerShell's own cmdlets is read from PowerShell 7's packages at 7.4.22, 7.5.13 and 7.6.9 and, on Windows for a module that targets Windows PowerShell, from Windows PowerShell's own assemblies. A command of another module is read from [`wrapped.lock.json`](#the-generated-files) beside `Cargo.toml`. A command the file does not have is read where its module is installed, in pwsh and, on Windows, in Windows PowerShell, one run of each for every such command, and the file is written with it. A command in the file whose module is installed at another version gets a warning naming both versions; one whose module is not installed is compiled from the file without one. See [How To Write A Cmdlet](../how-to/How-To-Write-A-Cmdlet.md#another-modules-command).
+4. Ensures the toolchain (below). For a module with a cmdlet declared with `wraps`, reads each command it wraps. One of PowerShell's own cmdlets is read from PowerShell 7's packages at 7.4.22, 7.5.13, 7.6.10 and 7.7.0 and, on Windows for a module that targets Windows PowerShell, from Windows PowerShell's own assemblies. A command of another module is read from [`wrapped.lock.json`](#the-generated-files) beside `Cargo.toml`. A command the file does not have is read where its module is installed, in pwsh and, on Windows, in Windows PowerShell, one run of each for every such command, and the file is written with it. A command in the file whose module is installed at another version gets a warning naming both versions; one whose module is not installed is compiled from the file without one. See [How To Write A Cmdlet](../how-to/How-To-Write-A-Cmdlet.md#another-modules-command).
 5. Under `target/pwrs/work/<Module>/` writes the runtime and bootstrap sources and the generated `<Module>.Shell.cs`, and adds every `.cs` under `<crate>/src/csharp/`, noting the `Verb-Noun` and the class-level `[Alias]` names of each `[Cmdlet(verb, noun)]` class in them. Compiles `Pwrs.Bootstrap.dll`, `Pwrs.Runtime.dll` and `<Module>.Shell.<stamp>.dll` for `net10.0` and `netstandard2.0` into `target/pwrs/<Module>/<tfm>/`. The folder is cleared first. `<stamp>` is a hash of the managed source the shell is compiled from (the generated `<Module>.Shell.cs`, the `src/csharp/` files and the runtime) and of the `references` named, so a change to any of them gives the shell a new assembly name. The shell's two compiles also reference the assemblies `references` names, looked up separately for each compile, and the build prints `pwrs: references <name> for <halves>`; see [How To Add Hybrid C#](../how-to/How-To-Add-Hybrid-CSharp.md#windows-forms-wpf-and-other-desktop-assemblies).
 6. Builds the module of each crate `[package.metadata.pwrs] bundled-modules` names, through this same tool with the same `--release`, `--target` and `--debug-symbols`, `--locked`, into `target/pwrs-bundled/<crate directory name>/` under the bundling module's target directory, so the named tree is only read. An entry is the crate directory as a string, or a table with `path` and any of `on-import-failure` (`"stop"`, the default, or `"warn"`), `features`, `default-features`, `license-files` and `cpu-features`. The bundled build uses the entry's features, and the entry's license files and extensions as well as the bundled crate's own. A path is joined to the crate directory and may leave the repository; one with no `Cargo.toml` stops the build, named, as does a key or value the table does not accept. The bundled module's `Pwrs.Bootstrap.dll` and `Pwrs.Runtime.dll` under both `net10.0` and `netstandard2.0` must match the bundling module's byte for byte, since a Windows PowerShell session loads one runtime and every module built by one tool uses it. A file that differs stops the build, named. The folder is then copied to `target/pwrs/<Module>/<Name>/`. See [How To Bundle A Module](../how-to/How-To-Bundle-A-Module.md).
 7. Writes `<tfm>/en-US/<Module>.Shell.<stamp>.dll-Help.xml`. Copies the library and each helper `helpers` names to `runtimes/<rid>/native/`: `<name>.exe` on Windows, `<name>` elsewhere, and on macOS a helper `macos-bundles` names inside its app bundle `<bundle name>.app`. For a Windows target, when the build writes `.pdb` files, it copies the `.pdb` the library and each helper records beside them, under the name recorded. Puts beside them each file `native-files` names for the target, taken from its download as the keys table below says. Builds each package `libraries` names for the target, with its entry's features, and copies its library to `runtimes/<rid>/<folder>/`. Then writes `<Module>.Format.ps1xml` when the module declares classes, and `<Module>.psd1` and `<Module>.psm1`. The script imports each bundled module from its folder before it imports its own shell, and leaves one the session already has as it is. A failed import fails the module's import, or, for an entry with `on-import-failure = "warn"`, writes a warning naming the bundled module and the error and continues without it.
@@ -70,53 +70,53 @@ A first `cargo pwrs build` of a module fresh from `cargo pwrs new output-demo` o
     Updating crates.io index
      Locking 7 packages to latest Rust 1.98.1 compatible versions
    Compiling proc-macro2 v1.0.107
-   Compiling unicode-ident v1.0.27
    Compiling quote v1.0.47
-   Compiling pwrs-sys v1.1.0 (<pwrs>\crates\pwrs-sys)
-   Compiling syn v3.0.9
-   Compiling pwrs-macros v1.1.0 (<pwrs>\crates\pwrs-macros)
-   Compiling PoWerRuSt v1.1.0 (<pwrs>\crates\pwrs)
-   Compiling output-demo v0.1.0 (C:\Temp\cargo-pwrs-outputs\output-demo)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.68s
+   Compiling unicode-ident v1.0.27
+   Compiling pwrs-sys v1.2.0 (<pwrs>\crates\pwrs-sys)
+   Compiling syn v3.0.10
+   Compiling pwrs-macros v1.2.0 (<pwrs>\crates\pwrs-macros)
+   Compiling PoWerRuSt v1.2.0 (<pwrs>\crates\pwrs)
+   Compiling output-demo v0.1.0 (C:\Projects\cargo-pwrs-outputs\output-demo)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.60s
 pwrs: output-demo declares no `authors`; the manifest says Author = 'pwrs', which cargo pwrs publish refuses
-pwrs: module folder C:\Temp\cargo-pwrs-outputs\output-demo\target\pwrs\OutputDemo
+pwrs: module folder C:\Projects\cargo-pwrs-outputs\output-demo\target\pwrs\OutputDemo
 ```
 
 The folder it wrote, with each file's size in bytes. A debug build writes the `.pdb` files; a release build leaves them out unless `--debug-symbols` is given. The `netstandard2.0` ones are larger because on Windows they are in the Windows format:
 
 ```text
 OutputDemo.psd1 487
-OutputDemo.psm1 6000
+OutputDemo.psm1 6412
 THIRD-PARTY-NOTICES.txt 7525
-net10.0\OutputDemo.Shell.1c7be12e8180300a.dll 6144
-net10.0\OutputDemo.Shell.1c7be12e8180300a.pdb 11016
+net10.0\OutputDemo.Shell.9eca7d6f83673e7b.dll 6144
+net10.0\OutputDemo.Shell.9eca7d6f83673e7b.pdb 11016
 net10.0\Pwrs.Bootstrap.dll 9728
 net10.0\Pwrs.Bootstrap.pdb 12328
-net10.0\Pwrs.Runtime.dll 148480
-net10.0\Pwrs.Runtime.pdb 60808
-net10.0\en-US\OutputDemo.Shell.1c7be12e8180300a.dll-Help.xml 2478
+net10.0\Pwrs.Runtime.dll 164864
+net10.0\Pwrs.Runtime.pdb 65856
+net10.0\en-US\OutputDemo.Shell.9eca7d6f83673e7b.dll-Help.xml 2478
 netstandard2.0\Microsoft.Win32.Registry.dll 31376
-netstandard2.0\OutputDemo.Shell.1c7be12e8180300a.dll 6656
-netstandard2.0\OutputDemo.Shell.1c7be12e8180300a.pdb 19968
+netstandard2.0\OutputDemo.Shell.9eca7d6f83673e7b.dll 6656
+netstandard2.0\OutputDemo.Shell.9eca7d6f83673e7b.pdb 19968
 netstandard2.0\Pwrs.Bootstrap.dll 9216
 netstandard2.0\Pwrs.Bootstrap.pdb 22016
-netstandard2.0\Pwrs.Runtime.dll 173568
-netstandard2.0\Pwrs.Runtime.pdb 372224
+netstandard2.0\Pwrs.Runtime.dll 188416
+netstandard2.0\Pwrs.Runtime.pdb 402944
 netstandard2.0\System.IO.FileSystem.AccessControl.dll 27792
 netstandard2.0\System.Security.AccessControl.dll 39048
 netstandard2.0\System.Security.Principal.Windows.dll 23688
-netstandard2.0\en-US\OutputDemo.Shell.1c7be12e8180300a.dll-Help.xml 2478
+netstandard2.0\en-US\OutputDemo.Shell.9eca7d6f83673e7b.dll-Help.xml 2478
 runtimes\win-x64\pwrs-build.json 170
 runtimes\win-x64\THIRD-PARTY-NOTICES.txt 3012
-runtimes\win-x64\native\output_demo.dll 530944
-runtimes\win-x64\native\output_demo.pdb 6918144
+runtimes\win-x64\native\output_demo.dll 558592
+runtimes\win-x64\native\output_demo.pdb 7204864
 ```
 
 The build's record, `runtimes\win-x64\pwrs-build.json`, with the placeholder author the build warned about:
 
 ```json
 {
-  "built_by": "cargo-pwrs 1.1.0",
+  "built_by": "cargo-pwrs 1.2.0",
   "release": false,
   "missing_metadata": [
     "authors"
@@ -157,9 +157,9 @@ runtimes/win-x64/pwrs-build.json                          152 bytes
 
 ## `test`
 
-`cargo test` in the crate (the default profile), then `build`, then, when `<crate>/tests/` exists, `pester.ps1` with the module folder, the tests folder and the Pester path, in `pwsh` and on Windows also in `powershell`. Each host's Pester output reaches the console as the suite writes it, so a test that never returns is on screen by name. A host's error stream reaches it through `cargo pwrs`, which passes plain text on as it arrives. A PowerShell that a test starts with `-EncodedCommand` writes its records to that stream as CLIXML, and `cargo pwrs` writes each one as the host writes it as text. That is an error's lines as they are, and a warning, verbose or debug record after `WARNING: `, `VERBOSE: ` or `DEBUG: `, with progress and information records left out. The Pester is the module `PWRS_PESTER_PATH` names, else Pester 6.2.0, which the toolchain fetches the first time, before `cargo test` runs, and both hosts import from there (see [The toolchain](#the-toolchain)). A Pester that does not load stops the run with one line naming its path and the import's error. `PWRS_MODULE` is set for the tests, and `PWRS_THREAD_CHECK=1`, which makes a `PsObject` method called from a worker thread fail with `PwrsOffThread`. A failed test makes the command fail.
+`cargo test` in the crate (the default profile), then `build`, then, when `<crate>/tests/` exists, `pester.ps1` with the module folder, the tests folder and the Pester path, in `pwsh` and on Windows also in `powershell`. `pester.ps1` runs Pester on one test file at a time, printing `pwrs: Pester file <name>` before each. Each host's Pester output reaches the console as the suite writes it, so a test that never returns is on screen by file and by name. A host's error stream reaches it through `cargo pwrs`, which passes plain text on as it arrives. A PowerShell that a test starts with `-EncodedCommand` writes its records to that stream as CLIXML, and `cargo pwrs` writes each one as the host writes it as text. That is an error's lines as they are, and a warning, verbose or debug record after `WARNING: `, `VERBOSE: ` or `DEBUG: `, with progress and information records left out. The Pester is the module `PWRS_PESTER_PATH` names, else Pester 6.2.0, which the toolchain fetches the first time, before `cargo test` runs, and both hosts import from there (see [The toolchain](#the-toolchain)). A Pester that does not load stops the run with one line naming its path and the import's error. `PWRS_MODULE` is set for the tests, and `PWRS_THREAD_CHECK=1`, which makes a `PsObject` method called from a worker thread fail with `PwrsOffThread`. A failed test makes the command fail.
 
-`--cpu-tiers <list>`, or `test-cpu-tiers` under `[package.metadata.pwrs]` when the flag is absent, runs the Pester suites once more for each listed level (`x86-64`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4`, `native`) with `PWRS_CPU_MAX` set to it. So every kernel tier a module dispatches between runs on one machine; see [How To Use Instruction Sets](../how-to/How-To-Use-Instruction-Sets.md). A level outside that list is refused before anything runs. On x86-64 a tier run also limits each host's JIT to the level, so hand-written C# takes the vector path the level allows. pwsh is limited by .NET's `DOTNET_Enable*` switches. Before the run, `test` checks that a pwsh started with them reports no extension above the level, and stops, naming any it still reports. Windows PowerShell below `x86-64-v3` is limited by `COMPlus_FeatureSIMD=0`, which turns its `Vector<T>` acceleration off.
+`--cpu-tiers <list>`, or `test-cpu-tiers` under `[package.metadata.pwrs]` when the flag is absent, runs the Pester suites once more for each listed level (`x86-64`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4`, `native`) with `PWRS_CPU_MAX` set to it. So every kernel tier a module dispatches between runs on one machine; see [How To Use Instruction Sets](../how-to/How-To-Use-Instruction-Sets.md). A level outside that list is refused before anything runs. On x86-64 a tier run also limits each host's JIT to the level, so hand-written C# takes the vector path the level allows. pwsh is limited by .NET's `DOTNET_Enable*` switches. Before the run, `test` checks that a pwsh started with them reports no extension above the level that its .NET can turn off, and stops, naming any it still reports. Under pwsh 7.7, .NET 11 starts only on `x86-64-v2`, so an `x86-64` run there leaves .NET's own vectors at `x86-64-v2` and prints a line saying so. Windows PowerShell below `x86-64-v3` is limited by `COMPlus_FeatureSIMD=0`, which turns its `Vector<T>` acceleration off.
 
 ### The surface check
 
@@ -176,19 +176,21 @@ A finding never fails the command. Each one is either a missing test or a declar
 
 ```text
 pwrs: Pester in pwsh
+pwrs: Pester file OutputDemo.Tests.ps1
 
 Running tests from 1 files.
-[+] C:\Temp\cargo-pwrs-outputs\output-demo\tests\OutputDemo.Tests.ps1 472ms (2 tests)
-Tests completed in 482ms
+[+] C:\Projects\cargo-pwrs-outputs\output-demo\tests\OutputDemo.Tests.ps1 600ms (2 tests)
+Tests completed in 614ms
 Tests Passed: 2, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
-pwrs pester host=7.6.7 pester=6.2.0 passed=2 failed=0
+pwrs pester host=7.7.1 pester=6.2.0 passed=2 failed=0
 pwrs: Pester in Windows PowerShell
+pwrs: Pester file OutputDemo.Tests.ps1
 
 Running tests from 1 files.
-[+] C:\Temp\cargo-pwrs-outputs\output-demo\tests\OutputDemo.Tests.ps1 565ms (2 tests)
-Tests completed in 578ms
+[+] C:\Projects\cargo-pwrs-outputs\output-demo\tests\OutputDemo.Tests.ps1 750ms (2 tests)
+Tests completed in 766ms
 Tests Passed: 2, Failed: 0, Skipped: 0, Inconclusive: 0, NotRun: 0
-pwrs pester host=5.1.26100.9711 pester=6.2.0 passed=2 failed=0
+pwrs pester host=5.1.26100.10248 pester=6.2.0 passed=2 failed=0
 pwrs: surface check: every cmdlet ran, every pipeline parameter took a record, every ShouldProcess cmdlet called should_process
 ```
 
@@ -293,7 +295,7 @@ Under `$PWRS_HOME` or `~/.pwrs`, at `toolchain/5.9.0/v2/`:
 | `pester-6.2.0/` | `Pester`, fetched only by `test` and `toolchain`; both hosts import `pester-6.2.0/tools/Pester.psd1`, the same files as the module on the PowerShell Gallery | 6.2.0 |
 | `pkcs-8.0.2/` | `System.Security.Cryptography.Pkcs`, fetched only when a module is signed; the signer compiles against its `lib/net8.0` build | 8.0.2 |
 | `openauthenticode-0.6.3/` | `OpenAuthenticode`, from the PowerShell Gallery, fetched only for `signer = "openauthenticode"` | 0.6.3 |
-| `sma-<version>/`, `psutility-<version>/`, `psmanagement-<version>/`, `psdiagnostics-<version>/`, `pssecurity-<version>/`, `psconsolehost-<version>/`, `pscimcmdlets-<version>/`, `pswsman-<version>/` | `System.Management.Automation`, `Microsoft.PowerShell.Commands.Utility`, `Microsoft.PowerShell.Commands.Management`, `Microsoft.PowerShell.Commands.Diagnostics`, `Microsoft.PowerShell.Security`, `Microsoft.PowerShell.ConsoleHost`, `Microsoft.Management.Infrastructure.CimCmdlets` and `Microsoft.WSMan.Management`, fetched only for a module with a `wraps` cmdlet. Each release's Windows and Unix builds are what PowerShell's own cmdlets are read from; the reference assemblies at 7.4.0, `sma-7.4.0/` above among them, are what a wrapper's shell compiles the copied parameters' types against | 7.4.22, 7.5.13 and 7.6.9, and 7.4.0 |
+| `sma-<version>/`, `psutility-<version>/`, `psmanagement-<version>/`, `psdiagnostics-<version>/`, `pssecurity-<version>/`, `psconsolehost-<version>/`, `pscimcmdlets-<version>/`, `pswsman-<version>/` | `System.Management.Automation`, `Microsoft.PowerShell.Commands.Utility`, `Microsoft.PowerShell.Commands.Management`, `Microsoft.PowerShell.Commands.Diagnostics`, `Microsoft.PowerShell.Security`, `Microsoft.PowerShell.ConsoleHost`, `Microsoft.Management.Infrastructure.CimCmdlets` and `Microsoft.WSMan.Management`, fetched only for a module with a `wraps` cmdlet. Each release's Windows and Unix builds are what PowerShell's own cmdlets are read from; the reference assemblies at 7.4.0, `sma-7.4.0/` above among them, are what a wrapper's shell compiles the copied parameters' types against | 7.4.22, 7.5.13, 7.6.10 and 7.7.0, and 7.4.0 |
 | `mmi-3.0.0/` | `Microsoft.Management.Infrastructure`, fetched only for a module with a `wraps` cmdlet. A wrapper's shell compiles against its `ref/netstandard1.6` API assembly, which defines the `CimInstance` and `CimSession` the CIM cmdlets take | 3.0.0 |
 | `scripts-<stamp>/` | `fetch.ps1`, `csc.ps1`, in a folder named for their text | |
 | `toolchain.lock` | package id, version, SHA-512 per fetched archive, one line appended per record | |
@@ -326,7 +328,7 @@ The keys that change what `build` does. The keys that only fill in the module ma
 | `references` | assembly names | adds them to the shell's compiles, looked up separately for each compile, and compiles the `netstandard2.0` shell against .NET Framework 4.7.2's set, so the module needs .NET Framework 4.7.2 under Windows PowerShell; a name in neither compile's set stops the build. See [How To Add Hybrid C#](../how-to/How-To-Add-Hybrid-CSharp.md#windows-forms-wpf-and-other-desktop-assemblies) |
 | `cpu-features` | extension names | extensions the library requires on purpose, which `build` does not warn about and `publish` does not refuse |
 | `test-cpu-tiers` | `PWRS_CPU_MAX` levels | the levels `test` runs the suites under again when `--cpu-tiers` names none |
-| `signing` | a table of one key (`pfx`, `pem`, `store`, `command` or `pkcs11`) and `password-env`, `certificate`, `timestamp-url`, `hash`, `catalog` and `signer` | what [`sign`](#sign) signs with, and `publish` after its build; see [How To Sign A Module](../how-to/How-To-Sign-A-Module.md#the-settings) |
+| `signing` | a table of one key (`pfx`, `pem`, `store`, `command`, `pkcs11` or `artifact-signing`) and `password-env`, `certificate`, `timestamp-url`, `hash`, `catalog` and `signer` | what [`sign`](#sign) signs with, and `publish` after its build; see [How To Sign A Module](../how-to/How-To-Sign-A-Module.md#the-settings) |
 | `allowed-licenses` | SPDX license names | licenses the library may link crates under beyond the defaults, which take `MPL-2.0` for a crate from crates.io only; see [How To Publish](../how-to/How-To-Publish.md#license-notices) |
 | `license-files` | a table of `"<crate>@<version>" = "<path>"` or `{ add = ["<path>", ...] }`, and `self = { add = ["<path>", ...] }`, and beside them tables of the same under `cfg(...)` keys | license files the module supplies for crates whose packages ship none, with `add` the notices it adds under a crate for code the crate links that is not its own, and with `self` the notices of code the module's own crate compiles that is not its own, those of a `cfg(...)` table only for a target its expression matches; see [How To Publish](../how-to/How-To-Publish.md#license-notices) |
 | `native-files` | a table from a file's name to a table with `url`, `sha256`, and optionally `path`, `licenses` and `license-files`, and beside them tables of the same under `cfg(...)` keys | ships the file in `runtimes/<rid>/native/` beside the library, from a `cfg(...)` table only for a target its expression matches: downloaded with the system's curl once into `<CARGO_HOME>/pwrs/downloads/<sha256>/`, refused when its SHA-256 differs from `sha256`, and taken from the zip or gzip-compressed tar archive at `path`, or used as downloaded when there is no `path`. `licenses` names license files inside the archive and `license-files` files in the crate directory, and the runtime's notices quote them; an entry with none, a name Windows does not allow for a file or one the library or a helper already uses, and two entries naming one file for a target stop the build. The module loads the file from the copy `pwrs::native_file_path` stages. See [How To Ship A Prebuilt Native File](../how-to/How-To-Ship-A-Prebuilt-Native-File.md) |

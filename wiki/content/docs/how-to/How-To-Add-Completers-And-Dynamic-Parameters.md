@@ -7,7 +7,7 @@ Tab completion computed in Rust, arguments changed before the binder converts th
 
 ## Argument completers
 
-```rust
+```rust,ignore
 use pwrs::prelude::*;
 
 const REGIONS: &[&str] = &["east", "west", "north"];
@@ -40,6 +40,7 @@ An `Err` or a panic inside a completer is returned as a failed status and the ma
 ## Argument transformations
 
 ```rust
+# use pwrs::prelude::*;
 #[transform(cmdlet = "Get-Size", parameter = "Size")]
 fn as_bytes(value: &PsObject) -> PsResult<PsObject> {
     let text = String::from_ps(value)?;
@@ -56,7 +57,7 @@ fn as_bytes(value: &PsObject) -> PsResult<PsObject> {
 }
 ```
 
-```rust
+```rust,ignore
 pwrs::export_module! {
     name: "Demo",
     cmdlets: [GetSize],
@@ -73,6 +74,7 @@ pwrs::export_module! {
 ## Dynamic parameters
 
 ```rust
+# use pwrs::prelude::*;
 /// Reads a value; -Unit exists only when -Kind is temperature.
 #[cmdlet(verb = "Get", noun = "Reading")]
 #[derive(Default)]

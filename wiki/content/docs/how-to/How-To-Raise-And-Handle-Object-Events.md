@@ -10,6 +10,7 @@ The .NET events of objects: a proxy class that declares events and implements an
 A proxy class declares events of its own with `events`, each a name with its delegate type after a colon, `System.EventHandler` when it gives none:
 
 ```rust
+# use pwrs::prelude::*;
 #[psclass(
     name = "Hello.Draft",
     mode = proxy,
@@ -30,7 +31,7 @@ Each event stores its handlers in a field of its own, `__pwrsEvent_` and the eve
 
 A `#[psmethods]` method raises an event of its object through `this: &PsThis`, an argument the method's .NET signature does not have:
 
-```rust
+```rust,ignore
 pub fn set_text(&mut self, this: &PsThis, text: String) -> PsResult<()> {
     let was_empty = self.text.is_empty();
     self.text = text;
@@ -63,7 +64,7 @@ A handler's exception is then the call's own, thrown after the value has changed
 
 A clone of `PsThis` is `Send` and `Sync`, and the object stays alive as long as the clone does, so a thread the method starts can raise later:
 
-```rust
+```rust,ignore
 pub fn tick(&self, this: &PsThis, count: i64) -> PsResult<()> {
     let this = this.clone();
     std::thread::spawn(move || {
@@ -88,7 +89,7 @@ hello: raising Ticked 1 of 1 failed: PSInvalidOperationException: There is no Ru
 
 `PsObject::subscribe` gives a closure to an event of any object, or to the static event of a type, as C#'s `+=` does. It runs on the raising thread, before the raise goes on, with the sender and the arguments: for a delegate `(object sender, T e)` the sender and `[e]`, for any other no sender and every argument. Its `Err` or its panic is thrown to the raiser. A delegate that returns a value, or takes a `ref`, `out` or `in` argument, is refused.
 
-```rust
+```rust,ignore
 let created = watcher.subscribe("Created", move |_sender, args| {
     let name = String::from_ps(&args[0].get("Name")?)?;
     match heard.send((name, std::thread::current().id())) {
@@ -111,7 +112,7 @@ watched-3.txt true
 
 `PsEvents::subscribe` queues each raise of an object's event in the runspace's event queue, under a source identifier, where `Get-Event` sees it. The record has the shape `Register-ObjectEvent` gives one, its `Sender` the object and its `SourceArgs` the delegate's arguments, but it is queued on the raising thread, so the records one thread raises stay in their order. A phase reads the queue back:
 
-```rust
+```rust,ignore
 let events = ps.events()?;
 let subscription = events.subscribe(&watcher, "Created", "Hello.WatchedFolder")?;
 // ... later, in this or another phase of this command
@@ -122,7 +123,7 @@ while let Some(record) = events.wait("Hello.WatchedFolder", None)? {
 
 `take` returns every record waiting, oldest first, and removes them, as `Get-Event` and `Remove-Event` do, with one call of each however many wait. `wait` returns the oldest, waiting for one when none is queued, until a raise queues one, the pipeline stops or the timeout passes, `None` for the last two; the queue wakes it as each record arrives and it looks at the pipeline every 50 ms. Its wait is a .NET wait, as `Wait-Event`'s is, so the calls COM queues for the pipeline thread run during it, which is how [a COM object's events](#a-com-objects-events) arrive. Both run through the cmdlet whose `events` made the `PsEvents`, on its pipeline thread. A phase reading a steady stream takes in a loop and waits only when nothing is queued:
 
-```rust
+```rust,ignore
 let mut records = events.take(id)?;
 if records.is_empty() {
     match events.wait(id, None)? {
@@ -150,7 +151,7 @@ the COM object SWbemSink has no event NoSuchEvent; its events are OnObjectReady,
 
 The pipeline thread is in a single-threaded apartment in both hosts. A COM object made on it raises its events on it, and only while the thread waits on a .NET wait: `PsEvents::wait`, or a `WaitHandle`'s `WaitOne`. While a phase is blocked in Rust, in a channel's `recv`, a sleep or a loop, the events wait until the thread waits again. hello's `Invoke-RustWmiQuery` runs a WMI query through WMI's scripting objects, whose `SWbemSink` raises `OnObjectReady` for each object found and then `OnCompleted`. Its callbacks send what they receive down a channel, and the phase waits on a `ManualResetEvent` in 50 ms slices:
 
-```rust
+```rust,ignore
 let ready = sink.subscribe("OnObjectReady", move |_sender, args| {
     let value = wmi_property(&args[0], &property)?;
     match ready_heard.send(WmiHeard::Ready(value)) {

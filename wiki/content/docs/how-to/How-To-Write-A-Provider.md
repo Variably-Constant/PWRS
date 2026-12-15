@@ -7,7 +7,7 @@ A PowerShell provider from a Rust trait. Source: `crates/pwrs/src/provider.rs` (
 
 ## The trait
 
-```rust
+```rust,ignore
 use pwrs::prelude::*;
 
 /// An in-memory filesystem; one tree per drive, behind a lock the drive
@@ -128,7 +128,7 @@ State that belongs to a drive lives on the instance. memfs stores its tree there
 
 Any provider method can read it, and `Call` is in the prelude:
 
-```rust
+```rust,ignore
 fn new_property(&mut self, path: &str, name: &str, type_name: &str, value: PsObject) -> PsResult<Vec<(String, PsObject)>> {
     let force = pwrs::provider::call().force;
     // ...
@@ -189,7 +189,7 @@ Two cases cannot give a FileSystem drive's results even then. `Get-ChildItem mem
 
 The memfs example's second provider, MemNotes, declares `ExpandWildcards` alone. Its `notes:` drive has notes at its root, each a line of text. A note's name cannot contain `\`, `/`, `[`, `]`, `*`, `?` or a backtick, so no name ever needs escaping:
 
-```rust
+```rust,ignore
 fn expand_path(&mut self, path: &str) -> PsResult<Vec<String>> {
     let name = note_name(path);
     if name.contains(['\\', '/']) {
@@ -324,7 +324,7 @@ A provider that declares the `Transactions` capability gets `-UseTransaction` on
 
 memfs gives each transaction its own copy of a drive's tree, made the first time the transaction changes the drive. Every operation goes through `read` or `change`, which pick the tree the call sees:
 
-```rust
+```rust,ignore
 fn change<R>(&self, op: impl FnOnce(&mut Files) -> PsResult<R>) -> PsResult<R> {
     let Some(transaction) = pwrs::provider::call().transaction else {
         let mut files = lock(&self.files);

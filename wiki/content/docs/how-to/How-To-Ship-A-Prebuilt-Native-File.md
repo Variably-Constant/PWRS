@@ -68,7 +68,7 @@ You may use this code under the terms of either license.
 
 ## Load it from Rust
 
-```rust
+```rust,ignore
 let rg = pwrs::native_file_path("rg.exe")?;
 let out = std::process::Command::new(&rg).arg("--version").output()?;
 ```

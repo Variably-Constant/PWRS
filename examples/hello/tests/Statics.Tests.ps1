@@ -9,6 +9,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'a constructor a script reaches as ::new' {
@@ -51,7 +52,7 @@ Describe 'a constructor a script reaches as ::new' {
         $script = "Import-Module '$(Join-Path $env:PWRS_MODULE 'Hello.psd1')' -ErrorAction Stop; " +
             "try { `$null = [Hello.Counter]::new('a=b', 1); 'made' } catch { 'refused' }; " +
             "[GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect(); [GC]::WaitForPendingFinalizers(); 'survived'"
-        $out = @(& $hostPath -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { "$_" })
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive -Command ($ChildLimit + $script) 2>&1 | ForEach-Object { "$_" } } 'a child host collecting a failed object')
         $LASTEXITCODE | Should -Be 0 -Because ($out -join "`n")
         $out | Should -Contain 'refused'
         $out | Should -Contain 'survived'

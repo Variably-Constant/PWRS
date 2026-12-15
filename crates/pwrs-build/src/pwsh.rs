@@ -135,14 +135,24 @@ pub fn stream_pwsh_tool(script: &Path, args: &[String]) -> Result<(), Error> {
 }
 
 /// True for a `PSModulePath` entry belonging to PowerShell Core: the
-/// `$PSHOME\Modules` of an MSI install or of an MSIX package, and the
-/// two Core-only scopes.
+/// `$PSHOME\Modules` of an MSI install or of an MSIX package by name, the
+/// two Core-only scopes, and the `$PSHOME\Modules` of a pwsh installed
+/// anywhere else, such as from Microsoft's zip, by the pwsh beside it.
 fn is_core_module_dir(entry: &str) -> bool {
     let e = entry.to_ascii_lowercase().replace('/', "\\");
     e.contains("\\powershell\\7")
         || e.contains("microsoft.powershell_")
         || e.ends_with("\\documents\\powershell\\modules")
         || e.ends_with("\\program files\\powershell\\modules")
+        || has_pwsh_beside(Path::new(entry))
+}
+
+/// Whether `modules` is a folder named `Modules` whose parent holds
+/// pwsh, as every pwsh's `$PSHOME` does. Windows PowerShell's `$PSHOME`
+/// holds powershell.exe and no pwsh.
+fn has_pwsh_beside(modules: &Path) -> bool {
+    modules.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Modules"))
+        && modules.parent().is_some_and(|home| home.join("pwsh.dll").is_file() || home.join("pwsh.exe").is_file())
 }
 
 /// `PSModulePath` with PowerShell Core's directories removed.
@@ -387,6 +397,19 @@ mod tests {
         ] {
             assert!(is_core_module_dir(entry), "should be Core: {entry}");
         }
+    }
+
+    #[test]
+    fn a_pshome_anywhere_is_recognized_by_the_pwsh_beside_its_modules() {
+        let home = std::env::temp_dir().join(format!("pwrs-pshome-probe-{}", std::process::id()));
+        let modules = home.join("Modules");
+        std::fs::create_dir_all(&modules).expect("make the Modules folder");
+        let entry = modules.display().to_string();
+        assert!(!is_core_module_dir(&entry), "no pwsh beside it yet: {entry}");
+        std::fs::write(home.join("pwsh.dll"), b"").expect("write a pwsh.dll");
+        assert!(is_core_module_dir(&entry), "a pwsh.dll beside it: {entry}");
+        assert!(!is_core_module_dir(&home.display().to_string()), "the home itself is no Modules folder");
+        std::fs::remove_dir_all(&home).expect("remove the probe folder");
     }
 
     #[test]

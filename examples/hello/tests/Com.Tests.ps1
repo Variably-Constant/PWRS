@@ -14,14 +14,19 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Waits on a WaitHandle, a wait that delivers the events of a COM
     # object made on this thread, until $Until is true or $Seconds pass.
-    function Wait-Pumping([scriptblock] $Until, [int] $Seconds = 15) {
+    # Given $What, $Seconds passing without $Until fails naming it.
+    function Wait-Pumping([scriptblock] $Until, [ValidateRange(1, 60)][int] $Seconds = 15, [string] $What) {
         $wait = New-Object System.Threading.ManualResetEvent $false
         try {
             $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
             while ([DateTime]::UtcNow -lt $deadline -and -not (& $Until)) { [void]$wait.WaitOne(50) }
+            if ($What -and -not (& $Until)) {
+                throw [System.TimeoutException]::new("waited $Seconds seconds for $What")
+            }
         }
         finally { $wait.Dispose() }
     }
@@ -83,7 +88,7 @@ Describe 'A COM object''s events, on Windows' -Skip:(-not $onWindows) {
         $before = Get-RustComEventCount OnCompleted
         Register-RustComEvent -InputObject $sink -EventName OnCompleted
         $services.ExecQueryAsync($sink, 'select Caption from Win32_OperatingSystem')
-        Wait-Pumping { (Get-RustComEventCount OnCompleted) -gt $before }
+        Wait-Pumping { (Get-RustComEventCount OnCompleted) -gt $before } -What 'the query''s OnCompleted'
         $heard = Get-RustComEventCount OnCompleted
         $heard | Should -Be ($before + 1)
 
@@ -98,6 +103,7 @@ Describe 'A COM object''s events, on Windows' -Skip:(-not $onWindows) {
         $script = Join-Path $TestDrive 'kept-at-exit.ps1'
         $manifest = Join-Path $env:PWRS_MODULE 'Hello.psd1'
         Set-Content -LiteralPath $script -Value @"
+$ChildLimit
 Import-Module '$manifest' -ErrorAction Stop
 Test-RustComDictionary -Key a, b -Value 1, 2 -Find A | Out-Null
 `$fso = New-Object -ComObject Scripting.FileSystemObject
@@ -110,11 +116,12 @@ Register-RustComEvent -InputObject `$sink -EventName OnCompleted
 `$wait = New-Object System.Threading.ManualResetEvent `$false
 `$deadline = [DateTime]::UtcNow.AddSeconds(15)
 while ([DateTime]::UtcNow -lt `$deadline -and (Get-RustComEventCount OnCompleted) -lt 1) { [void]`$wait.WaitOne(50) }
+if ((Get-RustComEventCount OnCompleted) -lt 1) { throw [System.TimeoutException]::new('waited 15 seconds for the query''s OnCompleted') }
 'heard ' + (Get-RustComEventCount OnCompleted)
 "@
         $exe = (Get-Process -Id $PID).Path
         $runs = foreach ($i in 1..4) {
-            $out = & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script 2>&1
+            $out = Invoke-Timed { & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script 2>&1 } 'a child host keeping a COM handler until it exits'
             "exit $LASTEXITCODE, $($out -join ' ')"
         }
         $runs | Should -Be @('exit 0, heard 1', 'exit 0, heard 1', 'exit 0, heard 1', 'exit 0, heard 1')

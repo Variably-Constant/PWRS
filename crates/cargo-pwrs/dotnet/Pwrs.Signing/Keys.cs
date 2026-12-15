@@ -24,7 +24,8 @@ namespace Pwrs.Signing
 
         /// <summary>
         /// The certificate with its key, for a signer that takes one: set
-        /// for pfx, pem and store, null for command and pkcs11.
+        /// for pfx, pem and store, null for command, pkcs11 and
+        /// artifact-signing.
         /// </summary>
         public X509Certificate2? WithKey { get; }
 
@@ -62,6 +63,7 @@ namespace Pwrs.Signing
                 "store" => FromStore(s.Store!),
                 "command" => FromCommand(s.Command!, s.CommandDir ?? throw new SigningException("the settings name no folder for the command to run in"), s.Certificate!),
                 "pkcs11" => FromToken(s, secret),
+                "artifact-signing" => FromArtifactSigning(s, secret),
                 _ => throw new SigningException($"no key source {s.Source}"),
             };
         }
@@ -139,7 +141,7 @@ namespace Pwrs.Signing
         {
             if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
             {
-                throw new SigningException("store reads the Windows certificate store or the macOS keychain, and this system has neither; give pfx, pem, command or pkcs11");
+                throw new SigningException("store reads the Windows certificate store or the macOS keychain, and this system has neither; give pfx, pem, command, pkcs11 or artifact-signing");
             }
             string wanted = new string(thumbprint.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
             var places = OperatingSystem.IsWindows() ? new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine } : new[] { StoreLocation.CurrentUser };
@@ -194,6 +196,68 @@ namespace Pwrs.Signing
         }
 
         /// <summary>
+        /// The key of an Artifact Signing profile: the profile's current
+        /// certificate, fetched from the service, and signatures the service
+        /// makes. A signature made with a certificate other than the one
+        /// fetched raises CertificateRenewedException.
+        /// </summary>
+        static Key FromArtifactSigning(Settings s, string? token)
+        {
+            var service = new ArtifactSigning(
+                s.ArtifactEndpoint ?? throw new SigningException("the settings name no artifact-signing endpoint"),
+                s.ArtifactAccount ?? throw new SigningException("the settings name no artifact-signing account"),
+                s.ArtifactProfile ?? throw new SigningException("the settings name no artifact-signing profile"),
+                token);
+            string chainOf = $"the certificate chain of {service.What}";
+            var (leaf, chain) = LeafOf(service.Chain(), chainOf);
+            if (chain.Count == 0) chain = Issuers(leaf, service.What);
+            bool ec = leaf.GetECDsaPublicKey() != null;
+            byte[] Sign(byte[] digest, HashAlgorithmName hash)
+            {
+                var (signature, certificates) = service.Sign(digest, hash, ec);
+                var signer = LeafOf(certificates, $"the certificate {service.What} signed with").Leaf;
+                if (!signer.RawData.AsSpan().SequenceEqual(leaf.RawData))
+                {
+                    throw new CertificateRenewedException($"{service.What} signed with the certificate {signer.Thumbprint} in place of {leaf.Thumbprint}, the one fetched at the start of the run");
+                }
+                return signature;
+            }
+            return new Key(leaf, chain, External(leaf, chainOf, Sign, service.What, false), null, null);
+        }
+
+        /// <summary>
+        /// The certificates above <paramref name="leaf"/> up to its root,
+        /// each downloaded from the issuer address the certificate below it
+        /// names, as Windows builds a chain. A chain that stops short of a
+        /// root stops the run, naming the address that was not fetched.
+        /// </summary>
+        static X509Certificate2Collection Issuers(X509Certificate2 leaf, string what)
+        {
+            using var built = new X509Chain();
+            built.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            built.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority | X509VerificationFlags.IgnoreNotTimeValid;
+            built.ChainPolicy.DisableCertificateDownloads = false;
+            built.Build(leaf);
+            var elements = built.ChainElements.Cast<X509ChainElement>().Select(e => e.Certificate).ToList();
+            var top = elements[elements.Count - 1];
+            if (!top.SubjectName.RawData.SequenceEqual(top.IssuerName.RawData))
+            {
+                string address = IssuerAddress(top) ?? "no address, since the certificate names none";
+                throw new SigningException($"the certificate chain of {what} stops at {top.Subject}: its issuer could not be fetched from {address}");
+            }
+            var issuers = new X509Certificate2Collection();
+            foreach (var c in elements.Skip(1)) issuers.Add(c);
+            return issuers;
+        }
+
+        /// <summary>The address of a certificate's issuer, from its Authority Information Access extension.</summary>
+        static string? IssuerAddress(X509Certificate2 c)
+        {
+            var aia = c.Extensions.Cast<X509Extension>().FirstOrDefault(e => e.Oid?.Value == "1.3.6.1.5.5.7.1.1");
+            return aia == null ? null : new X509AuthorityInformationAccessExtension(aia.RawData).EnumerateCAIssuersUris().FirstOrDefault();
+        }
+
+        /// <summary>
         /// A key that signs through <paramref name="sign"/>, of the kind
         /// the certificate's public key is. An ECDSA signature arrives as
         /// DER when <paramref name="der"/>, else as r and s side by side.
@@ -209,22 +273,34 @@ namespace Pwrs.Signing
         /// The certificates in a PEM, DER or PKCS#7 file, and the one among
         /// them that issued none of the others, which is the signer's.
         /// </summary>
-        static (X509Certificate2 Leaf, X509Certificate2Collection Chain) ReadCertificates(string path)
+        static (X509Certificate2 Leaf, X509Certificate2Collection Chain) ReadCertificates(string path) =>
+            LeafOf(Certificates(File.ReadAllBytes(path), path), path);
+
+        /// <summary>The certificates in PEM, DER or PKCS#7 <paramref name="bytes"/>, which <paramref name="what"/> names.</summary>
+        internal static X509Certificate2Collection Certificates(byte[] bytes, string what)
         {
             var all = new X509Certificate2Collection();
-            byte[] bytes = File.ReadAllBytes(path);
             try
             {
-                if (System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 64)).Contains("-----BEGIN")) all.ImportFromPemFile(path);
+                if (System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 64)).Contains("-----BEGIN")) all.ImportFromPem(System.Text.Encoding.ASCII.GetString(bytes));
                 else all.Import(bytes);
             }
             catch (CryptographicException e)
             {
-                throw new SigningException($"{path} cannot be read as certificates in PEM, DER or PKCS#7: {e.Message}");
+                throw new SigningException($"{what} cannot be read as certificates in PEM, DER or PKCS#7: {e.Message}");
             }
+            return all;
+        }
+
+        /// <summary>
+        /// The certificate among <paramref name="all"/> that issued none of
+        /// the others, which is the signer's, and the others.
+        /// </summary>
+        internal static (X509Certificate2 Leaf, X509Certificate2Collection Chain) LeafOf(X509Certificate2Collection all, string what)
+        {
             var list = all.Cast<X509Certificate2>().ToList();
             var leaf = list.FirstOrDefault(c => !list.Any(o => !ReferenceEquals(o, c) && o.IssuerName.RawData.SequenceEqual(c.SubjectName.RawData)))
-                ?? throw new SigningException($"{path} has no certificate");
+                ?? throw new SigningException($"{what} has no certificate");
             return (leaf, Others(all, leaf));
         }
 

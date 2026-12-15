@@ -14,5 +14,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pwrs = { package = "PoWerRuSt", path = "../../crates/pwrs" }
-rustls = "0.23.46"
-webpki-roots = "1.0.11"
+rustls = "0.23.49"
+webpki-roots = "1.0.12"

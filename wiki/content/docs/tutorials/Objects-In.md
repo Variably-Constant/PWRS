@@ -15,6 +15,7 @@ Set-Content notes.txt "Buy teh bread.`nCall Ann about teh trip.`nBANANA bread`n"
 Each line `Find-FileFactsLine` returns is a small copied class, as in chapter 4:
 
 ```rust
+# use pwrs::prelude::*;
 /// A line Find-FileFactsLine found.
 #[psclass(name = "FileFacts.LineMatch", columns = ["File", "Line", "Text"])]
 #[derive(Default, Clone)]
@@ -32,14 +33,14 @@ pub struct LineMatch {
 
 `-Pattern` is a regular expression. Rust has regular expression crates of its own, but PowerShell users know .NET's, the ones `-match` and `Select-String` use, so `Find-FileFactsLine` uses .NET's too, and a pattern means what it means everywhere else in PowerShell. Rust makes the .NET object and calls its method:
 
-```rust
+```rust,ignore
         let regex = match &self.pattern {
             Some(pattern) => Some(PsType::from_name("System.Text.RegularExpressions.Regex").new(&[format!("(?i){pattern}").into_ps()?])?),
             None => None,
         };
 ```
 
-```rust
+```rust,ignore
                 if let Some(regex) = &regex
                     && !bool::from_ps(&regex.call("IsMatch", &[line.into_ps()?])?)?
                 {
@@ -96,13 +97,13 @@ PowerShell 7 and Windows PowerShell 5.1 run on different versions of .NET, so th
 
 `-FilterScript` takes a script block, the way `Where-Object -FilterScript` does. Its type is `PsScriptBlock`, and the command runs it once for each line:
 
-```rust
+```rust,ignore
     /// A script block that gets each line and returns whether it passes.
     #[param]
     pub filter_script: Option<PsScriptBlock>,
 ```
 
-```rust
+```rust,ignore
                 if let Some(block) = &self.filter_script {
                     let answer = block.call(ps, &[line.into_ps()?])?;
                     let keep = match answer.first() {
@@ -143,14 +144,14 @@ notes.txt    3 BANANA bread
 
 `-Replace` takes a hashtable whose keys are the text to find and whose values are the text to put in its place. Its type is `PsHashtable`:
 
-```rust
+```rust,ignore
     /// What to replace: each key is the text to find, and its value the
     /// text to put in its place.
     #[param(mandatory)]
     pub replace: PsHashtable,
 ```
 
-```rust
+```rust,ignore
         let mut pairs = Vec::new();
         for key in self.replace.keys()? {
             let value = String::from_ps(&self.replace.get(&key)?)?;

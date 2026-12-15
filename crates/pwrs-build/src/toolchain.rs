@@ -163,7 +163,7 @@ pub const OPENAUTHENTICODE_VERSION: &str = "0.6.3";
 /// The PowerShell 7 releases whose own cmdlets a wrapped command's
 /// declarations are read from: the newest release of each minor version
 /// from 7.4, the first a module's shell loads in.
-pub const PWSH_RELEASES: [&str; 3] = ["7.4.22", "7.5.13", "7.6.9"];
+pub const PWSH_RELEASES: [&str; 4] = ["7.4.22", "7.5.13", "7.6.10", "7.7.0"];
 
 /// PowerShell's own packages that contain its compiled cmdlets, by package
 /// id and folder. Each release's are read for a wrapped command's

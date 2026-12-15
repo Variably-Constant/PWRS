@@ -29,6 +29,75 @@ Documentation lists changes to the documentation alone. Within each,
 changes are listed as Breaking, Added, Changed, Removed and Fixed.
 0.5.0 and earlier list their changes by kind alone.
 
+## 1.2.0
+
+### PowerShell
+
+#### Breaking
+
+- In Windows PowerShell 5.1, a module built against this version fails to import after a module built against 1.1.0, with `pwrs_module_init failed with status 4 (runtime ABI 1)`. Windows PowerShell has one PWRS runtime per process, the first module's, and 1.1.0's host table is shorter than this version's. A module with a provider first writes that each provider's `InitializeDefaultDrives` failed. The module imported first goes on working. In the other order both modules import and run, and PowerShell 7 imports them in either order.
+
+#### Added
+
+- A cmdlet that wraps a command the oldest PowerShell releases lack, such as `New-TemporaryDirectory`, which 7.7 added, runs from the first release that has it on each platform. In an older one it declares none of the command's parameters and refuses, naming the command and the release that added it.
+- A module's feedback providers are registered with PowerShell's subsystem manager when the module first loads in the process, and removed when it unloads. PowerShell 7.6 and later show their suggestions after a failed command line, and 7.4 and 7.5 do once `PSFeedbackProvider` is enabled. Windows PowerShell has none. hello's `suggest_greeting` answers a failed command line about greetings.
+- hello's `Get-RustEngine` writes what `pwrs::engine` reports, and `Wait-RustDebugAttach` waits for `Debug-Runspace` to attach to its runspace. hello's `New-RustTemporaryDirectory` wraps `New-TemporaryDirectory`.
+- hello's `Measure-RustPressure` takes `-Within`, the seconds it goes on making objects while no collection has freed one of them, so `Handles.Tests.ps1` waits up to 60 seconds for a collection the reported bytes bring to free one on a loaded machine.
+
+#### Changed
+
+- hello's commands wait at most 60 seconds for anything with no end of its own, then fail with an error naming what they waited for. `Watch-RustFolder`, `Watch-RustFolderQueue` and `Receive-RustTicks` wait for their events, `Wait-RustStop` for the pipeline to stop and `Test-RustOffThread` for its thread. `Invoke-HelloHelper` and `Stop-HelloHelper` kill a helper still running then. `Wait-RustDebugAttach -Milliseconds`, `Wait-RustSilence -Seconds`, `Invoke-RustWmiQuery -TimeoutSeconds` and `Measure-RustPressure -Within` take no more than 60 seconds.
+- Every wait in hello's tests takes at most 60 seconds, on a `[PowerShell]`, a job, a task, an event, a child host, `ForEach-Object -Parallel` or a condition it polls, then fails with a `TimeoutException` naming what it waited for. A runspace whose call never ended is left open, since closing it would wait on that call.
+
+#### Fixed
+
+- A wrapping cmdlet that does not run its command in the running PowerShell ends with its reason as a terminating error. It wrote the reason as an error, then failed with "pwrs: the wrapped command was not begun".
+- On Linux and macOS, a module whose native library cannot load names the file the library needs that the system lacks under PowerShell 7.7 too. PowerShell 7.7's .NET 11 leaves the loader's reason out of its text, so the runtime reads it from `dlerror` and adds it on a line after .NET's text.
+
+### Rust
+
+#### Added
+
+- `#[feedback(name = "...", trigger = "error", description = "...")]` on a `fn(&FeedbackContext) -> PsResult<Option<Feedback>>`, listed under `feedback` in `export_module!`, makes a feedback provider. The context holds the command line, the location, what ended it and the error's id, category, message and exception type. The `Feedback` is a header, actions, an optional footer and a layout. See [How To Add A Feedback Provider](https://wiki.variablyconstant.com/pwrs/how-to/How-To-Add-A-Feedback-Provider/).
+- `#[param(allow_empty_string)]` takes a `PsString` parameter, or an `Option<PsString>`, as it takes a `String`: a mandatory one binds `''`, as a compiled cmdlet's `[AllowEmptyString()] [string]` parameter does. The macro refused every type passed as a handle. hello's `Measure-RustStringLength` takes `''` this way.
+- `pwrs::engine()` reports the PowerShell a module runs in, so a module can use an API only some releases have. Its `version` is PowerShell's, such as 7.7.0, or 5.1.26100 in Windows PowerShell, and its `edition` is `Core` or `Desktop`. Its `dotnet` is the version of the .NET under it. `at_least(7, 7)` compares the major and minor version.
+- `PsEvents::on_debug_attach` calls a callback each time `Debug-Runspace` attaches a debugger to the runspace, which PowerShell 7.7 announces, on the raising thread. `Pipeline::debugger_attached` reads the runspace's `IsRemoteDebuggerAttached`. Both give `None` before 7.7. The runtime puts the event in the runspace's queue after the callback, so a script's `Wait-Event` still receives it.
+
+#### Changed
+
+- A `PsObject` parameter, or an `Option<PsObject>`, keeps the handle clone `#[cmdlet]`'s bind takes for it. Bind passed that clone to `FromPs`, which cloned it again, and freed the first: two host calls more per bound record.
+- An error that names a .NET exception type finds the type, its constructors and the field holding its error record once per name in a process, where it looked them up for every error. A name no type has is looked up again each time, so a type defined later in the process is found.
+- A module crate's documentation lists only its own items. The C exports `export_module!` emits, its `pwrs_*` functions and `pwrs_cpu_requirements`, are `#[doc(hidden)]`, as are the parameter and field block structs `#[cmdlet]` and `#[psclass]` generate. A `#[completer]`, `#[transform]`, `#[feedback]`, `#[on_load]`, `#[on_unload]` or `#[on_remove]` function's doc comment stays on the unit struct it becomes.
+- `PsError`, `PsResult`, `FromPs`, `IntoPs`, `DynParamsFn`, `testing::take_streams` and the `prelude` module have doc comments.
+- Each crate's dependencies are at their newest releases, each minimum moved with them: syn 3.0.10 in `pwrs-macros`, serde 1.0.230, serde_json 1.0.157 and libloading 0.9.1 in `pwrs-host` and `cargo-pwrs`, and toml 1.2.3, zip 9.9.0, flate2 1.1.11, tar 0.4.47 and sha2 0.11.3 in `cargo-pwrs`. `pwrs-host` reads the Store alias with windows-sys 0.101.0.
+
+### cargo pwrs
+
+#### Added
+
+- `cargo pwrs sign` signs through an Azure Artifact Signing certificate profile, named by `artifact-signing = { endpoint = "...", account = "...", profile = "..." }` in `[package.metadata.pwrs.signing]` or by `--artifact-signing`. The service keeps the private key in its hardware security module (HSM) and issues the certificate, so no key or certificate file is needed. The access token comes from `az login`, or from the variable `password-env` names. Each signature is checked against the certificate chain fetched at the start of the run, and carries that chain up to Microsoft's root, each issuer downloaded from the address in the certificate below it. When the service renews the certificate during a run, the file being signed is signed again with the new chain, and its line says so.
+
+#### Changed
+
+- `cargo pwrs test` runs Pester once per test file, printing `pwrs: Pester file <name>` before each, so a file that never returns is named on screen. The `pwrs pester host=... passed=N failed=M` line sums the runs.
+
+#### Fixed
+
+- `cargo pwrs test --cpu-tiers x86-64` runs under PowerShell 7.7, whose .NET 11 starts only on an `x86-64-v2` CPU and keeps SSE3 through SSE4.2 and POPCNT under every `DOTNET_Enable*` switch. The run holds the module's Rust and `Pwrs.Cpu` at `x86-64`, leaves .NET's own vectors at `x86-64-v2`, and prints a line saying so before pwsh's run. An extension the JIT still reports that its .NET can turn off stops the run.
+- `cargo pwrs test` run from a pwsh installed outside the MSI's and the Store's folders, such as from Microsoft's zip, starts Windows PowerShell without that pwsh's modules on its `PSModulePath`. Windows PowerShell then loads its own `Microsoft.PowerShell.Security` and `Compress-Archive`, rather than failing to load pwsh's and leaving module auto-loading broken.
+- A command a cmdlet wraps is read from PowerShell 7.4.22, 7.5.13, 7.6.10 and 7.7.0, so in PowerShell 7.7 a wrapper declares the parameters 7.7 added to the command, such as `Join-Path`'s `-Extension`.
+
+### C ABI
+
+#### Breaking
+
+- The host table gains `engine_info` and `engine_event_subscribe` as entries 117 and 118, appended after `ordered_table_new`; the ABI version stays 1. A module built with this version refuses a shorter table, so it needs the runtime this version's cargo-pwrs embeds. `engine_info(out, err)` writes a `PsEngineInfo`: PowerShell's version and edition, and the version of the .NET under it.
+- `engine_event_subscribe(manager, source_identifier, callback, context, release, out, err)` subscribes a callback to an engine event, called on the raising thread. An error it reports is written to standard error, since the engine throws a handler's exception into the command that raised the event. The runtime then queues the event for `Wait-Event`, unless something else took it.
+
+#### Added
+
+- The native export `pwrs_feedback_invoke(feedback_id, context, out, err)` runs a `#[feedback]` provider over a `PsFeedbackContext`, and writes an `object[]` of the header, the actions, the footer and the layout, or null. The runtime binds it optionally, so a library built before it existed still loads.
+
 ## 1.1.0
 
 ### PowerShell

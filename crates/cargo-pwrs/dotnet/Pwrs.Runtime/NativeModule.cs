@@ -82,6 +82,8 @@ namespace Pwrs
             internal readonly delegate* unmanaged[Cdecl]<uint, uint, IntPtr, IntPtr, IntPtr*, IntPtr*, int> Provider;
             /// <summary>Null for a library built before the export existed.</summary>
             internal readonly delegate* unmanaged[Cdecl]<uint, IntPtr*, int> Lifecycle;
+            /// <summary>Null for a library built before the export existed.</summary>
+            internal readonly delegate* unmanaged[Cdecl]<uint, PsFeedbackContext*, IntPtr*, IntPtr*, int> Feedback;
 #else
             internal readonly ModuleInitFn Init;
             internal readonly CmdletCreateFn Create;
@@ -126,6 +128,7 @@ namespace Pwrs
                 DynParams = (delegate* unmanaged[Cdecl]<uint, IntPtr, IntPtr*, IntPtr*, int>)Loader.Export(Lib, "pwrs_dynparams_invoke");
                 Provider = (delegate* unmanaged[Cdecl]<uint, uint, IntPtr, IntPtr, IntPtr*, IntPtr*, int>)Loader.Export(Lib, "pwrs_provider_invoke");
                 Lifecycle = (delegate* unmanaged[Cdecl]<uint, IntPtr*, int>)Loader.TryExport(Lib, "pwrs_module_lifecycle");
+                Feedback = (delegate* unmanaged[Cdecl]<uint, PsFeedbackContext*, IntPtr*, IntPtr*, int>)Loader.TryExport(Lib, "pwrs_feedback_invoke");
 #else
                 Init = Loader.GetExport<ModuleInitFn>(Lib, "pwrs_module_init");
                 Create = Loader.GetExport<CmdletCreateFn>(Lib, "pwrs_cmdlet_create");
@@ -1175,6 +1178,7 @@ namespace Pwrs
                 {
                     Lifecycle(OpLoad);
                     _loaded = true;
+                    RegisterFeedback(errors);
                 }
                 Count(runspace, 1);
                 try
@@ -1349,17 +1353,123 @@ namespace Pwrs
         /// <summary>Inside the gate: runs the load hook of the copy in use, adding its error to <paramref name="errors"/>.</summary>
         private void Load(List<Exception> errors)
         {
-            if (Run(OpLoad, errors)) _loaded = true;
+            if (Run(OpLoad, errors))
+            {
+                _loaded = true;
+                RegisterFeedback(errors);
+            }
+        }
+
+#if NET
+        /// <summary>The module's feedback providers, which the generated shell gives at its first import.</summary>
+        private FeedbackBase[] _feedback = Array.Empty<FeedbackBase>();
+        /// <summary>Whether the providers are registered with the subsystem manager now.</summary>
+        private bool _feedbackRegistered;
+
+        /// <summary>
+        /// Takes the module's feedback providers, from the generated shell's
+        /// import hook before the import runs. The providers are registered
+        /// once the module has loaded in the process and removed when it
+        /// unloads.
+        /// </summary>
+        public void Provide(params FeedbackBase[] providers)
+        {
+            if (_feedback.Length == 0) _feedback = providers;
         }
 
         /// <summary>
-        /// Inside the gate: detaches the module's handlers still on COM
-        /// objects' events, then runs the unload hook of the copy in use,
+        /// Runs feedback provider <paramref name="id"/> over the engine's
+        /// <paramref name="context"/>, returning the header, the actions,
+        /// the footer and the layout, or null for no feedback. It throws
+        /// what the provider failed with, which PowerShell drops.
+        /// </summary>
+        internal object?[]? Feedback(uint id, System.Management.Automation.Subsystem.Feedback.FeedbackContext context)
+        {
+            Bindings b = _b;
+            if (b.Feedback == null) throw new PwrsException("this module's library has no pwrs_feedback_invoke");
+            ErrorRecord? error = context.LastError;
+            string commandLine = context.CommandLine ?? string.Empty;
+            string location = context.CurrentLocation?.ToString() ?? string.Empty;
+            string errorId = error?.FullyQualifiedErrorId ?? string.Empty;
+            string errorMessage = error?.Exception?.Message ?? string.Empty;
+            string errorType = error?.Exception?.GetType().FullName ?? string.Empty;
+            IntPtr result = IntPtr.Zero;
+            IntPtr err = IntPtr.Zero;
+            int status;
+            fixed (char* c = commandLine, l = location, i = errorId, m = errorMessage, t = errorType)
+            {
+                var given = new PsFeedbackContext
+                {
+                    Trigger = (uint)context.Trigger,
+                    CommandLine = new PsStr16 { Ptr = (ushort*)c, Len = (nuint)commandLine.Length },
+                    Location = new PsStr16 { Ptr = (ushort*)l, Len = (nuint)location.Length },
+                    HasError = error == null ? (byte)0 : (byte)1,
+                    ErrorId = new PsStr16 { Ptr = (ushort*)i, Len = (nuint)errorId.Length },
+                    ErrorCategory = error == null ? 0u : (uint)error.CategoryInfo.Category,
+                    ErrorMessage = new PsStr16 { Ptr = (ushort*)m, Len = (nuint)errorMessage.Length },
+                    ErrorType = new PsStr16 { Ptr = (ushort*)t, Len = (nuint)errorType.Length },
+                };
+                status = b.Feedback(id, &given, &result, &err);
+            }
+            if (status == Native.Ok && result == IntPtr.Zero) return null;
+            return Rows(status, result, err);
+        }
+
+        /// <summary>
+        /// Inside the gate: registers the module's feedback providers with
+        /// the subsystem manager, adding a refusal, such as an id another
+        /// copy of the module registered, to <paramref name="errors"/>.
+        /// </summary>
+        private void RegisterFeedback(List<Exception> errors)
+        {
+            if (_feedbackRegistered || _feedback.Length == 0) return;
+            foreach (FeedbackBase provider in _feedback)
+            {
+                try
+                {
+                    System.Management.Automation.Subsystem.SubsystemManager.RegisterSubsystem(System.Management.Automation.Subsystem.SubsystemKind.FeedbackProvider, provider);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(new PwrsException($"the feedback provider {provider.Name} could not be registered: {e.Message}", e));
+                }
+            }
+            _feedbackRegistered = true;
+        }
+
+        /// <summary>Inside the gate: removes the module's feedback providers, adding a refusal to <paramref name="errors"/>.</summary>
+        private void UnregisterFeedback(List<Exception> errors)
+        {
+            if (!_feedbackRegistered) return;
+            foreach (FeedbackBase provider in _feedback)
+            {
+                try
+                {
+                    System.Management.Automation.Subsystem.SubsystemManager.UnregisterSubsystem(System.Management.Automation.Subsystem.SubsystemKind.FeedbackProvider, provider.Id);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(new PwrsException($"the feedback provider {provider.Name} could not be removed: {e.Message}", e));
+                }
+            }
+            _feedbackRegistered = false;
+        }
+#else
+        private void RegisterFeedback(List<Exception> errors) { }
+
+        private void UnregisterFeedback(List<Exception> errors) { }
+#endif
+
+        /// <summary>
+        /// Inside the gate: removes the module's feedback providers,
+        /// detaches its handlers still on COM objects' events, then runs
+        /// the unload hook of the copy in use,
         /// adding what fails to <paramref name="errors"/>. The copy counts
         /// as not loaded after it either way.
         /// </summary>
         private void Unload(List<Exception> errors)
         {
+            UnregisterFeedback(errors);
             foreach (Exception e in _comHooks.DetachAll())
             {
                 errors.Add(new PwrsException($"detaching a COM event handler failed as the module unloaded: {e.Message}", e));
@@ -1469,8 +1579,8 @@ namespace Pwrs
         /// <paramref name="source"/>. On Windows the load is NativeLibrary's,
         /// LoadLibraryExW searching the library's own folder first for what
         /// it imports, and a failure names what it lacks. Elsewhere a
-        /// failure has the runtime's text, which ends in dlerror's and
-        /// so names a missing dependency. A failure throws the type
+        /// failure has the runtime's text with the loader's reason after
+        /// it, which names a missing dependency. A failure throws the type
         /// NativeLibrary.Load throws, BadImageFormatException for a bad
         /// image and DllNotFoundException otherwise, with no inner
         /// exception, as the module's script rethrows the innermost.
@@ -1492,12 +1602,88 @@ namespace Pwrs
             }
             catch (DllNotFoundException e)
             {
-                throw new DllNotFoundException(source + " could not be loaded: " + e.Message);
+                throw new DllNotFoundException(source + " could not be loaded: " + WithLoaderReason(e.Message, path));
             }
             catch (BadImageFormatException e)
             {
-                throw new BadImageFormatException(source + " could not be loaded: " + e.Message);
+                throw new BadImageFormatException(source + " could not be loaded: " + WithLoaderReason(e.Message, path));
             }
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr DlOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string file, int mode);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr DlError();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int DlClose(IntPtr handle);
+
+        /// <summary>RTLD_NOW, the same on Linux, macOS and FreeBSD.</summary>
+        private const int RtldNow = 2;
+
+        /// <summary>
+        /// The libraries dlopen and dlerror are looked for in when the
+        /// process's global scope does not export them: glibc 2.34 on and
+        /// earlier glibc's libdl, FreeBSD's libc and macOS's libSystem.
+        /// </summary>
+        private static readonly string[] DlLibraries = { "libc.so.6", "libdl.so.2", "libc.so.7", "/usr/lib/libSystem.B.dylib" };
+
+        /// <summary>
+        /// <paramref name="message"/>, the runtime's text for a failed load of
+        /// <paramref name="path"/>, with the loader's reason on a line after
+        /// it when the text does not already hold it. .NET 10 and earlier end
+        /// the text with that reason; .NET 11 ends it before the reason.
+        /// </summary>
+        private static string WithLoaderReason(string message, string path)
+        {
+            string? reason = LoaderReason(path);
+            if (reason == null || message.Contains(reason)) return message;
+            return message.TrimEnd() + "\n" + reason;
+        }
+
+        /// <summary>
+        /// What dlerror says after dlopen of <paramref name="path"/> fails;
+        /// null when no dlopen and dlerror can be found, when the file opens,
+        /// or when dlerror says nothing. Both are resolved, and dlerror called
+        /// once, before the dlopen, since binding a call between a failed
+        /// dlopen and dlerror clears the reason. A file that opens is closed.
+        /// </summary>
+        private static string? LoaderReason(string path)
+        {
+            if (!TryDl(NativeLibrary.GetMainProgramHandle(), out DlOpen? open, out DlError? error, out DlClose? close))
+            {
+                foreach (string name in DlLibraries)
+                {
+                    if (NativeLibrary.TryLoad(name, out IntPtr lib) && TryDl(lib, out open, out error, out close)) break;
+                }
+            }
+            if (open == null || error == null || close == null) return null;
+            error();
+            IntPtr handle = open(path, RtldNow);
+            if (handle != IntPtr.Zero)
+            {
+                close(handle);
+                return null;
+            }
+            IntPtr text = error();
+            return text == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(text);
+        }
+
+        /// <summary>dlopen, dlerror and dlclose as <paramref name="lib"/> exports them; false when it lacks any.</summary>
+        private static bool TryDl(IntPtr lib, out DlOpen? open, out DlError? error, out DlClose? close)
+        {
+            open = null;
+            error = null;
+            close = null;
+            if (!NativeLibrary.TryGetExport(lib, "dlopen", out IntPtr openAt)
+                || !NativeLibrary.TryGetExport(lib, "dlerror", out IntPtr errorAt)
+                || !NativeLibrary.TryGetExport(lib, "dlclose", out IntPtr closeAt))
+            {
+                return false;
+            }
+            open = Marshal.GetDelegateForFunctionPointer<DlOpen>(openAt);
+            error = Marshal.GetDelegateForFunctionPointer<DlError>(errorAt);
+            close = Marshal.GetDelegateForFunctionPointer<DlClose>(closeAt);
+            return true;
         }
         public static IntPtr Export(IntPtr lib, string name) => NativeLibrary.GetExport(lib, name);
         /// <summary>Zero when the library has no such export.</summary>

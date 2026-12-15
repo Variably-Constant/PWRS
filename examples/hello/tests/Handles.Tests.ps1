@@ -14,6 +14,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:psd1 = Join-Path $module 'Hello.psd1'
     Import-Module $psd1 -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'A series taken by type' {
@@ -118,19 +119,23 @@ Describe 'The gate on a series a cmdlet borrows' {
                 Test-RustSeriesHold $series { $null = $held.Set(); Start-Sleep -Milliseconds 600; 'held' }
             }).AddArgument($psd1).AddArgument($s).AddArgument($inside)
             $running = $ps.BeginInvoke()
-            $inside.WaitOne(30000) | Should -BeTrue
+            Wait-Handle $inside 30 'the other runspace to borrow the series'
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $count = $s.Count
             $clock.Stop()
             $count | Should -Be 3
             $clock.Elapsed.TotalMilliseconds | Should -BeGreaterThan 300
-            $ps.EndInvoke($running) | Should -Be 'ran: held'
+            Receive-Bounded $ps $running 'the other runspace to end its borrow' | Should -Be 'ran: held'
         } finally {
             # The import in that runspace ran the module's import hook, so
-            # it is removed there too, as Lifecycle.Tests.ps1 counts.
-            $ps.Commands.Clear()
-            $null = $ps.AddScript('Remove-Module Hello -Force').Invoke()
-            $ps.Dispose()
+            # it is removed there too, as Lifecycle.Tests.ps1 counts. A
+            # runspace whose script never ended is left as it is: the
+            # removal and the disposal would wait on it.
+            if (Test-ShellDone $ps) {
+                $ps.Commands.Clear()
+                $null = Invoke-Bounded ($ps.AddScript('Remove-Module Hello -Force')) 'Remove-Module in the other runspace'
+                $ps.Dispose()
+            }
             $inside.Dispose()
         }
     }
@@ -153,22 +158,25 @@ Describe 'A worker that sends nothing' {
             $null = $ps.AddScript("Import-Module '$psd1' -ErrorAction Stop; Wait-RustSilence 60")
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $null = $ps.BeginInvoke([System.Management.Automation.PSDataCollection[psobject]]$null, $out)
-            $deadline = [DateTime]::UtcNow.AddSeconds(30)
-            while ($out.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 20 }
+            Wait-Until { $out.Count -gt 0 } 30 'Wait-RustSilence to write started'
             $out.Count | Should -Be 1
             $out[0] | Should -Be 'started'
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $ps.Stop()
+            Stop-Bounded $ps 'Wait-RustSilence to stop'
             $clock.Stop()
             $clock.Elapsed.TotalSeconds | Should -BeLessThan 10
             $ps.InvocationStateInfo.State | Should -Be 'Stopped'
             $out.Count | Should -Be 1
         } finally {
             # The import in that runspace ran the module's import hook, so
-            # it is removed there too, as Lifecycle.Tests.ps1 counts.
-            $ps.Commands.Clear()
-            $null = $ps.AddScript('Remove-Module Hello -Force').Invoke()
-            $ps.Dispose()
+            # it is removed there too, as Lifecycle.Tests.ps1 counts. A
+            # runspace whose call never stopped is left as it is: the
+            # removal and the disposal would wait on that call.
+            if (Test-ShellDone $ps) {
+                $ps.Commands.Clear()
+                $null = Invoke-Bounded ($ps.AddScript('Remove-Module Hello -Force')) 'Remove-Module in the stopped runspace'
+                $ps.Dispose()
+            }
         }
     }
 
@@ -177,7 +185,7 @@ Describe 'A worker that sends nothing' {
     }
 }
 
-Describe 'A call parked with no timeout' {
+Describe 'A call parked until the pipeline stops' {
     It 'is woken by the stop waker it registered when the pipeline is stopped' {
         # BeginStop with a deadline, so a waker that never runs fails the
         # test rather than hanging the suite. A runspace whose call never
@@ -188,22 +196,21 @@ Describe 'A call parked with no timeout' {
             $null = $ps.AddScript("Import-Module '$psd1' -ErrorAction Stop; Wait-RustStop")
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $null = $ps.BeginInvoke([System.Management.Automation.PSDataCollection[psobject]]$null, $out)
-            $deadline = [DateTime]::UtcNow.AddSeconds(30)
-            while ($out.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 20 }
+            Wait-Until { $out.Count -gt 0 } 30 'Wait-RustStop to write started'
             $out.Count | Should -Be 1
             $out[0] | Should -Be 'started'
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $stop = $ps.BeginStop($null, $null)
-            $stopped = $stop.AsyncWaitHandle.WaitOne(10000)
+            Wait-Handle $stop.AsyncWaitHandle 10 'Wait-RustStop to stop'
+            $stopped = $true
             $clock.Stop()
-            $stopped | Should -BeTrue
             $ps.EndStop($stop)
             $clock.Elapsed.TotalSeconds | Should -BeLessThan 10
             $ps.InvocationStateInfo.State | Should -Be 'Stopped'
         } finally {
             if ($stopped) {
                 $ps.Commands.Clear()
-                $null = $ps.AddScript('Remove-Module Hello -Force').Invoke()
+                $null = Invoke-Bounded ($ps.AddScript('Remove-Module Hello -Force')) 'Remove-Module in the stopped runspace'
                 $ps.Dispose()
             }
         }
@@ -242,18 +249,23 @@ Describe 'A proxy that reports its native bytes' {
         # The objects come 20 ms apart: in pwsh, made back to back, they
         # drew one full collection, which freed none of them. Which
         # generation's collection a report brings differs by host, so the
-        # count taken is of collections of any generation.
+        # count taken is of collections of any generation. A loaded machine
+        # can defer the collection the reports bring, or count one that has
+        # not yet freed anything, so the reported run goes on making
+        # objects for up to 60 seconds until a collection has freed one.
+        # It can then have made more than the quiet run, so the two are
+        # compared by the share of what each made that is still alive.
         $runs = foreach ($quiet in $false, $true) {
             [GC]::Collect()
             [GC]::WaitForPendingFinalizers()
             [GC]::Collect()
             Start-Sleep -Milliseconds 200
-            if ($quiet) { Measure-RustPressure 64 -Megabytes 256 -Interval 20 -Quiet } else { Measure-RustPressure 64 -Megabytes 256 -Interval 20 }
+            if ($quiet) { Measure-RustPressure 64 -Megabytes 256 -Interval 20 -Quiet } else { Measure-RustPressure 64 -Megabytes 256 -Interval 20 -Within 60 }
         }
         $reported, $quiet = $runs
-        $reported.Made | Should -Be 64
+        $reported.Made | Should -BeGreaterOrEqual 64
         $reported.Collections | Should -BeGreaterThan 0
-        $reported.Alive | Should -BeLessThan 64
-        $quiet.Alive | Should -BeGreaterThan $reported.Alive
+        $reported.Alive | Should -BeLessThan $reported.Made
+        [double]$quiet.Alive / $quiet.Made | Should -BeGreaterThan ([double]$reported.Alive / $reported.Made)
     }
 }

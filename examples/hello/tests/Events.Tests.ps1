@@ -8,6 +8,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Drops every subscription, action job and queued event these tests made.
     function Clear-HelloTestEvents {
@@ -22,8 +23,7 @@ Describe 'An engine event raised from a Rust thread' {
 
     It 'reaches Wait-Event with its MessageData' {
         Send-RustEvent Hello.Test.Wait -Text 'from rust'
-        $e = Wait-Event -SourceIdentifier Hello.Test.Wait -Timeout 10
-        $e | Should -Not -BeNullOrEmpty
+        $e = Wait-BoundedEvent Hello.Test.Wait 10 'the Hello.Test.Wait event'
         $e.SourceIdentifier | Should -Be 'Hello.Test.Wait'
         $e.MessageData.GetType().FullName | Should -Be 'Hello.EventData'
         $e.MessageData.Text | Should -Be 'from rust'
@@ -63,8 +63,7 @@ Describe 'An engine event raised from a Rust thread' {
         }
         $pipelineThread = [System.Threading.Thread]::CurrentThread.ManagedThreadId
         Send-RustEvent Hello.Test.Action -Text acted -Count 3
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        while ($global:HelloTestActions.Count -lt 3 -and $clock.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 20 }
+        Wait-Until { $global:HelloTestActions.Count -ge 3 } 10 'the -Action of three Hello.Test.Action events'
         $global:HelloTestActions.Count | Should -Be 3
         $global:HelloTestActions.Thread | Sort-Object -Unique | Should -Be $pipelineThread
         $global:HelloTestActions.Number -join ',' | Should -Be '1,2,3'
@@ -75,7 +74,7 @@ Describe 'An engine event raised from a Rust thread' {
     It 'is raised by a thread the module started, after the command returned' {
         Send-RustEvent Hello.Test.Later -Text later -DelayMs 500
         $returned = [DateTime]::Now
-        $e = Wait-Event -SourceIdentifier Hello.Test.Later -Timeout 10
+        $e = Wait-BoundedEvent Hello.Test.Later 10 'the Hello.Test.Later event'
         $e.MessageData.Text | Should -Be 'later'
         $e.TimeGenerated | Should -BeGreaterThan $returned
     }
@@ -87,8 +86,9 @@ Describe 'An engine event raised from a Rust thread' {
         $script = "Import-Module '$(Join-Path $env:PWRS_MODULE 'Hello.psd1')' -ErrorAction Stop; " +
             "Send-RustEvent Hello.Test.Mta -Text mta; " +
             "`$e = Wait-Event -SourceIdentifier Hello.Test.Mta -Timeout 10; " +
+            "if (-not `$e) { throw [System.TimeoutException]::new('waited 10 seconds for the Hello.Test.Mta event') }; " +
             "'apartment=' + [System.Threading.Thread]::CurrentThread.GetApartmentState(); 'text=' + `$e.MessageData.Text"
-        $out = @(& $hostPath -NoProfile -NonInteractive @flags -Command $script 2>&1 | ForEach-Object { "$_" })
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive @flags -Command ($ChildLimit + $script) 2>&1 | ForEach-Object { "$_" } } 'a child host started with -MTA waiting for an event')
         $LASTEXITCODE | Should -Be 0 -Because ($out -join "`n")
         $out | Should -Contain 'text=mta'
         $out | Should -Not -Contain 'apartment=STA'

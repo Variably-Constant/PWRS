@@ -53,7 +53,7 @@ public static class Entry
 
 The Rust that runs it:
 
-```rust
+```rust,ignore
 type Run = unsafe extern "system" fn(script: *const u16, length: i32) -> i32;
 
 fn run(script: &str, assembly: &std::path::Path) -> Result<i32, pwrs_host::Error> {

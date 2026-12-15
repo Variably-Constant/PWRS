@@ -1070,6 +1070,7 @@ pub fn expand_psclass(attr: TokenStream, mut input: ItemStruct) -> Result<TokenS
     Ok(quote! {
         #input
 
+        #[doc(hidden)]
         #[repr(C)]
         #[allow(non_camel_case_types, dead_code)]
         #vis struct #block_ident {

@@ -47,21 +47,21 @@ The copy whose path `pwrs::helper_path` returns is readable and executable by it
 
 ## Start it from Rust
 
-```rust
+```rust,ignore
 let helper = pwrs::helper_path("hello-helper")?;
 let out = std::process::Command::new(&helper).args(&self.argument_list).output()?;
 ```
 
 `pwrs::helper_path` takes the target's name without `.exe` and returns the path to start. It can be called from any thread, since it reaches no runspace. Start the helper from that path and never from the module folder: [a helper started from the module folder stops the next build](#a-helper-started-from-the-module-folder-stops-the-next-build).
 
-For a helper that runs past one call, the module stores its `std::process::Child` and waits for it. `Start-HelloHelper` stores each child it spawns, and `Stop-HelloHelper` closes the child's input and calls `wait_with_output`. On Linux and FreeBSD an exited child that nobody waits for stays in the process table until the session ends.
+For a helper that runs past one call, the module stores its `std::process::Child` and waits for it. `Start-HelloHelper` stores each child it spawns, and `Stop-HelloHelper` closes the child's input and waits for it to exit. hello's commands wait at most 60 seconds, polling `try_wait`, and kill a helper still running then, so a helper that never exits fails the command instead of hanging it. On Linux and FreeBSD an exited child that nobody waits for stays in the process table until the session ends.
 
 ## A helper started from the module folder stops the next build
 
 Measured on Windows 11 (build 26200): while an executable runs, its file can be renamed and a new file written under its old name. Deleting it, overwriting it in place and deleting the renamed file are all refused until it exits. `cargo pwrs build` clears the module folder before writing it, and that is refused too, so a helper started straight from the module folder stops the next build:
 
 ```text
-cargo-pwrs: cannot clear C:\Temp\pwrs-baseline-target\pwrs\Hello: Access is denied. (os error 5)
+cargo-pwrs: cannot clear C:\Projects\cargo-pwrs-outputs\pwrs-baseline-target\pwrs\Hello: Access is denied. (os error 5)
 ```
 
 Started through `pwrs::helper_path`, the same helper runs from a staged copy instead. With one running under each host, pwsh 7.6.7 and Windows PowerShell 5.1, `cargo pwrs build --release` of the hello module succeeded, and each helper then ran to completion when released.
@@ -129,9 +129,9 @@ with this `Info.plist`, the versions being the package's:
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.1.0</string>
+	<string>1.2.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>
@@ -152,6 +152,7 @@ macOS reads the bundle a process runs in from the folders around its executable,
 runtimes/osx-arm64/native/Hello Helper.app/Contents/Info.plist
 runtimes/osx-arm64/native/Hello Helper.app/Contents/MacOS/hello-helper
 runtimes/osx-arm64/native/libpwrs_example_hello.dylib
+runtimes/osx-arm64/plugins/libhello_plugin.dylib
 runtimes/osx-arm64/pwrs-build.json
 runtimes/osx-arm64/THIRD-PARTY-NOTICES.txt
 ```
@@ -159,17 +160,17 @@ runtimes/osx-arm64/THIRD-PARTY-NOTICES.txt
 Saved from that package as `Install-PSResource` saves a module, the helper arrived without execute permission:
 
 ```text
-Hello/1.1.0/runtimes/osx-arm64/native/Hello Helper.app/Contents/MacOS/hello-helper OtherRead, GroupRead, UserWrite, UserRead
+Hello/1.2.0/runtimes/osx-arm64/native/Hello Helper.app/Contents/MacOS/hello-helper OtherRead, GroupRead, UserWrite, UserRead
 ```
 
 The saved module started it all the same. `Invoke-HelloHelper where` and `Invoke-HelloHelper bundle` printed the staged copy's path, `TMPDIR` written as `$TMPDIR`, and the identifier of the bundle the helper runs in, which `hello-helper bundle` reads from CoreFoundation's main bundle, the same bundle `NSBundle.mainBundle` returns:
 
 ```text
-$TMPDIR/pwrs-load-501/helpers/d8faaaf579b58fb0/Hello Helper.app.8df391a74b74300-5d1a2/Hello Helper.app/Contents/MacOS/hello-helper
+$TMPDIR/pwrs-load-501/helpers/e98ca2fd45d81a0d/Hello Helper.app.8df5a7918972100-61602/Hello Helper.app/Contents/MacOS/hello-helper
 io.github.variably-constant.pwrs.hello-helper
 ```
 
-`0x5d1a2` is 381346, the executable's 380544 bytes and the `Info.plist`'s 802.
+`0x61602` is 398850, the executable's 398048 bytes and the `Info.plist`'s 802.
 
 ## Reference
 

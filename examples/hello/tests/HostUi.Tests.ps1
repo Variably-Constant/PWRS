@@ -15,6 +15,7 @@ BeforeAll {
     $manifest = Join-Path $module 'Hello.psd1'
     Import-Module $manifest -Force -ErrorAction Stop
     $script:manifest = $manifest
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Written for the C# the Windows PowerShell compiler accepts, so
     # no expression-bodied members.
@@ -136,12 +137,16 @@ namespace Pwrs.Tests
             $shell = [System.Management.Automation.PowerShell]::Create()
             $shell.Runspace = $runspace
             $null = $shell.AddScript("Import-Module '$script:manifest' -ErrorAction Stop; try { $command } finally { Remove-Module Hello }")
-            $output = @($shell.Invoke())
+            $output = @(Invoke-Bounded $shell "$command, in a scripted host's runspace")
             if ($shell.Streams.Error.Count -gt 0) { throw $shell.Streams.Error[0].Exception }
             [pscustomobject]@{ Output = $output; Written = @($fake.Scripted.Written); Offered = @($fake.Scripted.Offered) }
         } finally {
-            if ($shell) { $shell.Dispose() }
-            $runspace.Close()
+            # A runspace whose command never ended is left open: closing
+            # it would wait on the command.
+            if (-not $shell -or (Test-ShellDone $shell)) {
+                if ($shell) { $shell.Dispose() }
+                $runspace.Close()
+            }
         }
     }
 
@@ -161,7 +166,9 @@ namespace Pwrs.Tests
             $null = $shell.AddScript("Import-Module '$script:manifest' -ErrorAction Stop; `$seen = New-Object System.Collections.Generic.List[string]; try { $command *>&1 | ForEach-Object { `$seen.Add(`$_.GetType().Name) } } finally { Remove-Module Hello }")
             $ended = $null
             try {
-                $null = $shell.Invoke()
+                $null = Invoke-Bounded $shell "$command, in a scripted host's runspace"
+            } catch [System.TimeoutException] {
+                throw
             } catch {
                 $e = $_.Exception
                 while ($e -is [System.Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
@@ -169,8 +176,12 @@ namespace Pwrs.Tests
             }
             [pscustomobject]@{ Seen = @($runspace.SessionStateProxy.GetVariable('seen')); Ended = $ended; Offered = @($fake.Scripted.Offered) }
         } finally {
-            if ($shell) { $shell.Dispose() }
-            $runspace.Close()
+            # A runspace whose command never ended is left open: closing
+            # it would wait on the command.
+            if (-not $shell -or (Test-ShellDone $shell)) {
+                if ($shell) { $shell.Dispose() }
+                $runspace.Close()
+            }
         }
     }
 }
@@ -281,13 +292,17 @@ Describe 'every confirmation form' {
                 $shell = [System.Management.Automation.PowerShell]::Create()
                 $shell.Runspace = $runspace
                 $null = $shell.AddScript("Import-Module '$script:manifest' -ErrorAction Stop; try { $command } finally { Remove-Module Hello }")
-                $output = @($shell.Invoke() | ForEach-Object { "$_" })
+                $output = @(Invoke-Bounded $shell "$command, in a scripted host's runspace" | ForEach-Object { "$_" })
                 if ($shell.Streams.Error.Count -gt 0) { throw $shell.Streams.Error[0].Exception }
                 $asked = @($fake.Scripted.Offered | Where-Object { $_ -match '^&?Yes$|^&Yes$' }).Count
                 [pscustomobject]@{ Output = $output; Asked = $asked; Left = $fake.Scripted.Answers.Count }
             } finally {
-                if ($shell) { $shell.Dispose() }
-                $runspace.Close()
+                # A runspace whose command never ended is left open:
+                # closing it would wait on the command.
+                if (-not $shell -or (Test-ShellDone $shell)) {
+                    if ($shell) { $shell.Dispose() }
+                    $runspace.Close()
+                }
             }
         }
     }

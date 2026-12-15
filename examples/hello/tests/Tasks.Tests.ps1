@@ -8,11 +8,12 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
-    # Waits for a task that may fault or be canceled, and returns it.
+    # Waits up to 10 seconds for a task that may fault or be canceled, and
+    # returns it.
     function Wait-Settled($Task) {
-        try { $null = $Task.Wait(10000) } catch { $null = $_ }
-        $Task
+        Wait-BoundedTask $Task 'the task to settle' -Seconds 10
     }
 }
 
@@ -24,7 +25,7 @@ Describe 'A method that takes a PsTask' {
     It 'returns a Task of its value that a Rust thread completes' {
         $task = $timer.WaitAsync(50)
         $task -is [System.Threading.Tasks.Task[long]] | Should -BeTrue
-        $task.Wait(10000) | Should -BeTrue
+        $null = Wait-BoundedTask $task 'WaitAsync(50)' -Seconds 10
         $task.Result | Should -Be 50
         $task.Status | Should -Be 'RanToCompletion'
     }
@@ -32,11 +33,11 @@ Describe 'A method that takes a PsTask' {
     It 'returns before the work is done' {
         $task = $timer.WaitAsync(2000)
         $task.IsCompleted | Should -BeFalse
-        $task.Wait(10000) | Should -BeTrue
+        $null = Wait-BoundedTask $task 'WaitAsync(2000)' -Seconds 10
     }
 
     It 'returns its value through GetAwaiter().GetResult() and from a static' {
-        [Hello.Timer]::SumAsync(2, 3).GetAwaiter().GetResult() | Should -Be 5
+        (Wait-BoundedTask ([Hello.Timer]::SumAsync(2, 3)) 'SumAsync(2, 3)').GetAwaiter().GetResult() | Should -Be 5
     }
 
     It 'ends canceled when the token is canceled while it runs' {
@@ -71,7 +72,7 @@ Describe 'A method that takes a PsTask' {
     It 'returns a Task of no value for PsTask<()>' {
         $task = $timer.PingAsync()
         $task -is [System.Threading.Tasks.Task] | Should -BeTrue
-        $task.Wait(10000) | Should -BeTrue
+        $null = Wait-BoundedTask $task 'PingAsync' -Seconds 10
         $task.Status | Should -Be 'RanToCompletion'
     }
 
@@ -79,19 +80,19 @@ Describe 'A method that takes a PsTask' {
         [Hello.Timer].GetMethod('StartedAsync').ReturnType | Should -Be ([System.Threading.Tasks.Task[System.Nullable[long]]])
         $fresh = [Hello.Timer]::new()
         $task = $fresh.StartedAsync()
-        $task.Wait(10000) | Should -BeTrue
+        $null = Wait-BoundedTask $task 'StartedAsync' -Seconds 10
         $task.Status | Should -Be 'RanToCompletion'
         $null -eq $task.Result | Should -BeTrue
-        $fresh.WaitAsync(1).Wait(10000) | Should -BeTrue
-        $fresh.StartedAsync().GetAwaiter().GetResult() | Should -Be 1
+        $null = Wait-BoundedTask ($fresh.WaitAsync(1)) 'WaitAsync(1)' -Seconds 10
+        (Wait-BoundedTask ($fresh.StartedAsync()) 'StartedAsync').GetAwaiter().GetResult() | Should -Be 1
     }
 
     It 'returns a Task of the class for a task of an optional Self, completed with an object or with $null' {
         [Hello.Timer].GetMethod('CopyAsync').ReturnType | Should -Be ([System.Threading.Tasks.Task[Hello.Timer]])
         $fresh = [Hello.Timer]::new()
-        $null -eq $fresh.CopyAsync().GetAwaiter().GetResult() | Should -BeTrue
-        $fresh.WaitAsync(1).Wait(10000) | Should -BeTrue
-        $copy = $fresh.CopyAsync().GetAwaiter().GetResult()
+        $null -eq (Wait-BoundedTask ($fresh.CopyAsync()) 'CopyAsync').GetAwaiter().GetResult() | Should -BeTrue
+        $null = Wait-BoundedTask ($fresh.WaitAsync(1)) 'WaitAsync(1)' -Seconds 10
+        $copy = (Wait-BoundedTask ($fresh.CopyAsync()) 'CopyAsync').GetAwaiter().GetResult()
         $copy -is [Hello.Timer] | Should -BeTrue
         $copy.Started | Should -Be 1
     }
@@ -106,7 +107,7 @@ Describe 'A method that takes a PsTask' {
 
     It 'runs the method as a method of the object, once per call' {
         $before = $timer.Started
-        $null = $timer.WaitAsync(1).Wait(10000)
+        $null = Wait-BoundedTask ($timer.WaitAsync(1)) 'WaitAsync(1)' -Seconds 10
         $timer.Started | Should -Be ($before + 1)
     }
 }

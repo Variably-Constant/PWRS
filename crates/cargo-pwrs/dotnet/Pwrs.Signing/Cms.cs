@@ -244,8 +244,17 @@ namespace Pwrs.Signing
     }
 
     /// <summary>A refusal that names the file and what to do, as one line.</summary>
-    public sealed class SigningException : Exception
+    public class SigningException : Exception
     {
         public SigningException(string message) : base(message) { }
+    }
+
+    /// <summary>
+    /// A signature made with a certificate other than the one the run
+    /// loaded: the key's certificate was renewed while the run held it.
+    /// </summary>
+    public sealed class CertificateRenewedException : SigningException
+    {
+        public CertificateRenewedException(string message) : base(message) { }
     }
 }

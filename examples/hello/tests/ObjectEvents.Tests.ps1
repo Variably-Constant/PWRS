@@ -11,6 +11,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:manifest = Join-Path $module 'Hello.psd1'
     Import-Module $manifest -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # A new empty folder under the temporary folder.
     function script:New-TestFolder {
@@ -81,8 +82,7 @@ Describe 'An event raised from a thread the module started' {
         $null = Register-ObjectEvent -InputObject $d -EventName Ticked -SourceIdentifier Hello.Test.Ticked
         $d.Tick(5)
         $got = foreach ($i in 1..5) {
-            $e = Wait-Event -SourceIdentifier Hello.Test.Ticked -Timeout 10
-            if (-not $e) { break }
+            $e = Wait-BoundedEvent Hello.Test.Ticked 10 "Ticked event $i of 5"
             Remove-Event -EventIdentifier $e.EventIdentifier
             $e
         }
@@ -108,8 +108,8 @@ Describe 'An event raised from a thread the module started' {
         $ErrorActionPreference = 'Continue'
         $hostExe = (Get-Process -Id $PID).Path
         $script = "Import-Module '$($manifest.Replace("'", "''"))'; `$d = [Hello.Draft]::new(); `$d.add_Ticked({ param(`$s, `$e) }); `$d.Tick(1); Start-Sleep -Seconds 3"
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-        $lines = & $hostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" }
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ChildLimit + $script))
+        $lines = Invoke-Timed { & $hostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" } } 'a child host raising Ticked to a script block handler'
         ($lines -join "`n") | Should -Match 'raising Ticked 1 of 1 failed: .*There is no Runspace available to run scripts in this thread'
     }
 }

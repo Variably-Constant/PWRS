@@ -14,6 +14,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:manifest = Join-Path $module 'Hello.psd1'
     $script:hostExe = (Get-Process -Id $PID).Path
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
     $info = [System.Runtime.InteropServices.RuntimeInformation]
     $platform = [System.Runtime.InteropServices.OSPlatform]
     $onWindows = [IO.Path]::DirectorySeparatorChar -eq '\'
@@ -62,20 +63,23 @@ BeforeAll {
     # Windows PowerShell strips the double quotes inside a -Command
     # argument. With its streams redirected, pwsh writes its errors to
     # standard error as text under -OutputFormat Text and as CLIXML
-    # without it; Windows PowerShell writes CLIXML either way.
+    # without it; Windows PowerShell writes CLIXML either way. The child
+    # ends itself 60 seconds after it starts, and the case then fails.
     function script:Invoke-Child([scriptblock] $body) {
         $paths = "`$manifest = '{0}'`n`$library = '{1}'`n" -f $manifest.Replace("'", "''"), $library.Replace("'", "''")
-        $text = $paths + $prelude.ToString() + "`n" + $body.ToString()
+        $text = $ChildLimit + $paths + $prelude.ToString() + "`n" + $body.ToString()
         $start = New-Object System.Diagnostics.ProcessStartInfo $hostExe
         $start.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($text))
         $start.UseShellExecute = $false
         $start.RedirectStandardOutput = $true
         $start.RedirectStandardError = $true
-        $child = [System.Diagnostics.Process]::Start($start)
-        $stderr = $child.StandardError.ReadToEndAsync()
-        $stdout = $child.StandardOutput.ReadToEnd()
-        $child.WaitForExit()
-        [pscustomobject]@{ Lines = @($stdout -split '\r?\n' | Where-Object { $_ }); Error = $stderr.Result; ExitCode = $child.ExitCode }
+        Invoke-Timed {
+            $child = [System.Diagnostics.Process]::Start($start)
+            $stderr = $child.StandardError.ReadToEndAsync()
+            $stdout = $child.StandardOutput.ReadToEnd()
+            $child.WaitForExit()
+            [pscustomobject]@{ Lines = @($stdout -split '\r?\n' | Where-Object { $_ }); Error = $stderr.Result; ExitCode = $child.ExitCode }
+        } 'a child host running a lifecycle case'
     }
 }
 
@@ -142,9 +146,11 @@ Describe 'the load and unload hooks' {
             if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue) {
                 $null = Start-ThreadJob { Import-Module $using:manifest; $null = Get-Person Ann } | Receive-Job -Wait -AutoRemoveJob
                 # The job's runspace closes after Receive-Job returns, so the
-                # count is read once its removal has run, or after 30 s.
+                # count is read once its removal has run; past 30 s the
+                # case fails.
                 $until = [DateTime]::UtcNow.AddSeconds(30)
                 while ((Registrations).Count -gt 0 -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 20 }
+                if ((Registrations).Count -gt 0) { throw [System.TimeoutException]::new('waited 30 seconds for the thread job''s runspace to close') }
                 "after the thread job: $((Registrations).Count)"
             }
             if ($PSVersionTable.PSVersion.Major -ge 7) {
@@ -324,7 +330,7 @@ Describe 'importing in a fresh process' {
         # A command from a module not yet loaded makes PowerShell analyze
         # every module on PSModulePath that is not in its cache.
         $exe = (Get-Process -Id $PID).Path
-        $loaded = & $exe -NoProfile -NonInteractive -Command "Import-Module '$manifest' -ErrorAction Stop; [bool](Get-Module Microsoft.PowerShell.Utility)"
+        $loaded = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$manifest' -ErrorAction Stop; [bool](Get-Module Microsoft.PowerShell.Utility)") } 'a child host importing the module fresh'
         $LASTEXITCODE | Should -Be 0
         $loaded | Should -Be 'False'
     }

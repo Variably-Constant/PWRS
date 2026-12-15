@@ -22,6 +22,12 @@ static REGISTRY: OnceLock<&'static [CmdletEntry]> = OnceLock::new();
 static CLASSES: OnceLock<&'static [ClassEntry]> = OnceLock::new();
 static COMPLETERS: OnceLock<&'static [CompleterEntry]> = OnceLock::new();
 static TRANSFORMS: OnceLock<&'static [TransformEntry]> = OnceLock::new();
+static FEEDBACK: OnceLock<&'static [crate::feedback::FeedbackEntry]> = OnceLock::new();
+/// A cmdlet's
+/// [`DynamicParams::dynamic_parameters`](crate::completer::DynamicParams::dynamic_parameters):
+/// from the parameters bound so far, the dynamic parameters the cmdlet
+/// adds for this call. `export_module!` keeps one for each cmdlet its
+/// `dynamic_params` list names.
 pub type DynParamsFn = fn(&PsHashtable) -> PsResult<Vec<DynamicParam>>;
 /// Keyed by cmdlet `Verb-Noun`, resolved to a cmdlet id at dispatch.
 static DYNPARAMS: OnceLock<&'static [(&'static str, DynParamsFn)]> = OnceLock::new();
@@ -37,6 +43,7 @@ pub struct ModuleTables {
     pub classes: &'static [ClassEntry],
     pub completers: &'static [CompleterEntry],
     pub transforms: &'static [TransformEntry],
+    pub feedback: &'static [crate::feedback::FeedbackEntry],
     /// Keyed by cmdlet `Verb-Noun`, resolved to a cmdlet id at dispatch.
     pub dynparams: &'static [(&'static str, DynParamsFn)],
     pub providers: &'static [ProviderEntry],
@@ -61,6 +68,7 @@ pub unsafe fn module_init(table: *const HostVTable, tables: &ModuleTables) -> Ps
     let stored_classes = CLASSES.get_or_init(|| tables.classes);
     COMPLETERS.get_or_init(|| tables.completers);
     TRANSFORMS.get_or_init(|| tables.transforms);
+    FEEDBACK.get_or_init(|| tables.feedback);
     DYNPARAMS.get_or_init(|| tables.dynparams);
     PROVIDERS.get_or_init(|| tables.providers);
     LIFECYCLE.get_or_init(|| tables.lifecycle);
@@ -107,7 +115,7 @@ pub fn json_body(s: &str) -> String {
 /// JSON descriptor: `{"abi":1,"name":...,"cmdlets":[...],"classes":[...]}`
 /// where each entry is its `DESCRIPTOR` with the id inserted.
 pub fn module_descriptor(module_name: &str, tables: &ModuleTables) -> ModuleDescriptor {
-    let ModuleTables { cmdlets, classes, completers, transforms, dynparams, providers, lifecycle } = tables;
+    let ModuleTables { cmdlets, classes, completers, transforms, feedback, dynparams, providers, lifecycle } = tables;
     let json = DESCRIPTOR.get_or_init(|| {
         let mut s = String::from("{\"abi\":1,\"name\":\"");
         s.push_str(module_name);
@@ -156,6 +164,18 @@ pub fn module_descriptor(module_name: &str, tables: &ModuleTables) -> ModuleDesc
                 None => (t.target, ""),
             };
             s.push_str(&format!("{{\"id\":{i},\"cmdlet\":\"{cmdlet}\",\"parameter\":\"{parameter}\"}}"));
+        }
+        s.push_str("],\"feedback\":[");
+        for (i, f) in feedback.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"id\":{i},\"name\":\"{}\",\"description\":\"{}\",\"trigger\":{}}}",
+                json_body(f.name),
+                json_body(f.description),
+                f.trigger
+            ));
         }
         s.push_str("],\"providers\":[");
         for (i, p) in providers.iter().enumerate() {
@@ -219,6 +239,59 @@ pub unsafe fn transform_invoke(transform_id: u32, value: PsHandle, out: *mut PsH
         (entry.run)(&given)
     }));
     unsafe { finish_object_as(result, out, err, refusal_handle) }
+}
+
+/// Runs feedback provider `feedback_id` over what the engine's
+/// `FeedbackContext` says of the command line that just ended, on a
+/// thread of PowerShell's pool. `out` receives the cells `FeedbackBase`
+/// makes a `FeedbackItem` of: the header, the actions as a `string[]`,
+/// the footer or null, and the layout, 0 for portrait and 1 for
+/// landscape; or null for no feedback.
+///
+/// # Safety
+/// `context` points at a context whose strings live for the call; `out`
+/// and `err` are out-pointers.
+pub unsafe fn feedback_invoke(feedback_id: u32, context: *const pwrs_sys::PsFeedbackContext, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus {
+    let _called_in = crate::host::CalledIn::enter();
+    let result = catch_unwind(AssertUnwindSafe(|| -> PsResult<PsObject> {
+        let providers = FEEDBACK.get().ok_or_else(|| PsError::new(ErrorCategory::InvalidOperation, "PwrsNotInitialized", "module not initialized"))?;
+        let entry = providers
+            .get(feedback_id as usize)
+            .ok_or_else(|| PsError::new(ErrorCategory::InvalidArgument, "PwrsUnknownFeedback", format!("no feedback provider with id {feedback_id}")))?;
+        let given = unsafe { context.as_ref() }.ok_or_else(|| PsError::new(ErrorCategory::InvalidArgument, "PwrsNoFeedbackContext", "the runtime passed no feedback context"))?;
+        let read = |s: PsStr16| -> PsResult<String> { unsafe { crate::text::try_from_str16(s.ptr, s.len) } };
+        let last_error = if given.has_error == 0 {
+            None
+        } else {
+            let category = match ErrorCategory::from_code(given.error_category) {
+                Some(category) => category,
+                None => ErrorCategory::NotSpecified,
+            };
+            Some(crate::feedback::FeedbackError {
+                id: read(given.error_id)?,
+                category,
+                message: read(given.error_message)?,
+                exception_type: read(given.error_type)?,
+            })
+        };
+        let ctx = crate::feedback::FeedbackContext {
+            trigger: crate::feedback::FeedbackTrigger::from_flags(given.trigger),
+            command_line: read(given.command_line)?,
+            location: read(given.location)?,
+            last_error,
+        };
+        match (entry.run)(&ctx)? {
+            None => Ok(PsObject::null()),
+            Some(feedback) => {
+                let layout: i32 = match feedback.layout {
+                    crate::feedback::FeedbackLayout::Portrait => 0,
+                    crate::feedback::FeedbackLayout::Landscape => 1,
+                };
+                vec![feedback.header.into_ps()?, crate::PsArray(feedback.actions).into_ps()?, feedback.footer.into_ps()?, layout.into_ps()?].into_ps()
+            }
+        }
+    }));
+    unsafe { finish_object(result, out, err) }
 }
 
 /// Runs the `validate_with` function of parameter `parameter` of cmdlet
@@ -780,6 +853,7 @@ macro_rules! export_module {
         $(, enums: [$($enm:ty),* $(,)?])?
         $(, completers: [$($cmp:ty),* $(,)?])?
         $(, transforms: [$($tfm:ty),* $(,)?])?
+        $(, feedback: [$($fbk:ty),* $(,)?])?
         $(, dynamic_params: [$($dpc:ty),* $(,)?])?
         $(, providers: [$($prov:ty),* $(,)?])?
         $(, on_load: $lod:ty)?
@@ -835,6 +909,15 @@ macro_rules! export_module {
             } ),* )?
         ];
 
+        static __PWRS_FEEDBACK: &[$crate::feedback::FeedbackEntry] = &[
+            $( $( $crate::feedback::FeedbackEntry {
+                name: <$fbk as $crate::feedback::FeedbackFn>::NAME,
+                description: <$fbk as $crate::feedback::FeedbackFn>::DESCRIPTION,
+                trigger: <$fbk as $crate::feedback::FeedbackFn>::TRIGGER,
+                run: <$fbk as $crate::feedback::FeedbackFn>::feedback,
+            } ),* )?
+        ];
+
         static __PWRS_DYNPARAMS: &[(&'static str, fn(&$crate::PsHashtable) -> $crate::PsResult<::std::vec::Vec<$crate::completer::DynamicParam>>)] = &[
             $( $( (
                 <$dpc as $crate::cmdlet::CmdletMeta>::NAME,
@@ -863,27 +946,32 @@ macro_rules! export_module {
                 classes: __PWRS_CLASSES,
                 completers: __PWRS_COMPLETERS,
                 transforms: __PWRS_TRANSFORMS,
+                feedback: __PWRS_FEEDBACK,
                 dynparams: __PWRS_DYNPARAMS,
                 providers: __PWRS_PROVIDERS,
                 lifecycle: &__PWRS_LIFECYCLE,
             }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_module_init(table: *const $crate::sys::HostVTable) -> $crate::sys::PsStatus {
             unsafe { $crate::runtime::module_init(table, &__pwrs_tables()) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub extern "C" fn pwrs_module_descriptor() -> $crate::sys::ModuleDescriptor {
             $crate::runtime::module_descriptor($name, &__pwrs_tables())
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_module_lifecycle(op: u32, err: *mut $crate::sys::PsHandle) -> $crate::sys::PsStatus {
             unsafe { $crate::runtime::lifecycle_invoke(op, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_provider_invoke(
             provider_id: u32,
@@ -896,6 +984,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::provider_invoke(provider_id, op_code, instance, args, out, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_completer_invoke(
             completer_id: u32,
@@ -908,6 +997,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::completer_invoke(completer_id, word, command, fake_bound, out, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_transform_invoke(
             transform_id: u32,
@@ -918,6 +1008,18 @@ macro_rules! export_module {
             unsafe { $crate::runtime::transform_invoke(transform_id, value, out, err) }
         }
 
+        #[doc(hidden)]
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn pwrs_feedback_invoke(
+            feedback_id: u32,
+            context: *const $crate::sys::PsFeedbackContext,
+            out: *mut $crate::sys::PsHandle,
+            err: *mut $crate::sys::PsHandle,
+        ) -> $crate::sys::PsStatus {
+            unsafe { $crate::runtime::feedback_invoke(feedback_id, context, out, err) }
+        }
+
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_validate_invoke(
             cmdlet_id: u32,
@@ -928,6 +1030,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::validate_invoke(cmdlet_id, parameter, value, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_dynparams_invoke(
             cmdlet_id: u32,
@@ -938,6 +1041,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::dynparams_invoke(cmdlet_id, cmdlet, out, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_cmdlet_create(
             cmdlet_id: u32,
@@ -948,6 +1052,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::cmdlet_create(cmdlet_id, out, phases, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_cmdlet_invoke(
             instance: *mut ::core::ffi::c_void,
@@ -959,16 +1064,19 @@ macro_rules! export_module {
             unsafe { $crate::runtime::cmdlet_invoke(instance, phase, cmdlet, params, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_cmdlet_stop(instance: *mut ::core::ffi::c_void) {
             unsafe { $crate::runtime::cmdlet_stop(instance) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_cmdlet_release(instance: *mut ::core::ffi::c_void) {
             unsafe { $crate::runtime::cmdlet_release(instance) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_proxy_get(
             class_id: u32,
@@ -980,6 +1088,7 @@ macro_rules! export_module {
             unsafe { $crate::runtime::proxy_get(class_id, field_id, instance, out, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_proxy_call(
             class_id: u32,
@@ -992,11 +1101,13 @@ macro_rules! export_module {
             unsafe { $crate::runtime::proxy_call(class_id, method_id, instance, args, out, err) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_proxy_drop(class_id: u32, instance: *mut ::core::ffi::c_void) {
             unsafe { $crate::runtime::proxy_drop(class_id, instance) }
         }
 
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_proxy_bytes(class_id: u32, instance: *mut ::core::ffi::c_void) -> u64 {
             unsafe { $crate::runtime::proxy_bytes(class_id, instance) }
@@ -1006,6 +1117,7 @@ macro_rules! export_module {
         // of them may execute code the compiler chose: the list is data,
         // and the two functions are naked, their bodies exactly the
         // instructions written. See `pwrs::cpu`.
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         #[allow(non_upper_case_globals)]
         pub static pwrs_cpu_requirements: [u8; $crate::cpu::REQUIREMENTS_SIZE] = $crate::cpu::REQUIREMENTS;
@@ -1014,6 +1126,7 @@ macro_rules! export_module {
         /// `out[0..4]`. RBX is callee-saved and CPUID writes it, so it
         /// waits in R10, which is volatile.
         #[cfg(all(target_arch = "x86_64", windows))]
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         #[unsafe(naked)]
         pub unsafe extern "C" fn pwrs_cpuid(_leaf: u32, _subleaf: u32, _out: *mut u32) {
@@ -1034,6 +1147,7 @@ macro_rules! export_module {
         /// The System V form: the arguments arrive in EDI, ESI and RDX,
         /// and CPUID writes EDX, so the output pointer moves to R8 first.
         #[cfg(all(target_arch = "x86_64", not(windows)))]
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         #[unsafe(naked)]
         pub unsafe extern "C" fn pwrs_cpuid(_leaf: u32, _subleaf: u32, _out: *mut u32) {
@@ -1055,6 +1169,7 @@ macro_rules! export_module {
         /// XGETBV for register `xcr`, EDX:EAX joined into RAX. Faults
         /// unless CPUID leaf 1 reports OSXSAVE, which the caller checks.
         #[cfg(all(target_arch = "x86_64", windows))]
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         #[unsafe(naked)]
         pub unsafe extern "C" fn pwrs_xgetbv(_xcr: u32) -> u64 {
@@ -1063,6 +1178,7 @@ macro_rules! export_module {
 
         /// The System V form: the register number arrives in EDI.
         #[cfg(all(target_arch = "x86_64", not(windows)))]
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         #[unsafe(naked)]
         pub unsafe extern "C" fn pwrs_xgetbv(_xcr: u32) -> u64 {
@@ -1071,6 +1187,7 @@ macro_rules! export_module {
 
         /// The runtime's `Pwrs.Cpu` calls this once the import check has
         /// passed, and gets `pwrs::cpu`'s own values.
+        #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn pwrs_cpu_query(question: u32, name: *const u8, name_len: usize, out: *mut u8, out_len: usize) -> i32 {
             unsafe { $crate::cpu::query_raw(question, name, name_len, out, out_len) }

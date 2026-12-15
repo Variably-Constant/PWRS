@@ -21,7 +21,18 @@ try {
     exit 2
 }
 
-$result = Invoke-Pester -Path $TestsPath -PassThru
-if ($null -eq $result) { throw 'Invoke-Pester returned nothing' }
-Write-Output ("pwrs pester host={0} pester={1} passed={2} failed={3}" -f $PSVersionTable.PSVersion, (Get-Module Pester).Version, $result.PassedCount, $result.FailedCount)
-exit [int] $result.FailedCount
+# One Pester run per file, each named before it starts, so a file that
+# never returns is on screen by name; the summary line sums the runs.
+$files = @(Get-ChildItem -LiteralPath $TestsPath -Filter '*.Tests.ps1' -File -Recurse | Sort-Object FullName)
+if (-not $files.Count) { throw "no *.Tests.ps1 file under $TestsPath" }
+$passed = 0
+$failed = 0
+foreach ($file in $files) {
+    Write-Output ("pwrs: Pester file {0}" -f $file.Name)
+    $result = Invoke-Pester -Path $file.FullName -PassThru
+    if ($null -eq $result) { throw "Invoke-Pester returned nothing for $($file.Name)" }
+    $passed += $result.PassedCount
+    $failed += $result.FailedCount
+}
+Write-Output ("pwrs pester host={0} pester={1} passed={2} failed={3}" -f $PSVersionTable.PSVersion, (Get-Module Pester).Version, $passed, $failed)
+exit [int] $failed

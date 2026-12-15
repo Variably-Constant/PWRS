@@ -19,12 +19,12 @@ name = "cargo-pwrs"
 path = "src/main.rs"
 
 [dependencies]
-pwrs-build = { path = "../pwrs-build", version = "=1.1.0" }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-toml = { version = "1.1.8", default-features = false, features = ["std", "parse", "serde"] }
-libloading = "0.9.0"
-sha2 = "0.11.1"
-zip = { version = "9.2.0", default-features = false, features = ["deflate-flate2"] }
-flate2 = "1.1.10"
-tar = { version = "0.4.46", default-features = false }
+pwrs-build = { path = "../pwrs-build", version = "=1.2.0" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+libloading = "0.9.1"
+sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1.1.11"
+tar = { version = "0.4.47", default-features = false }

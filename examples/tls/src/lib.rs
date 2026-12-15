@@ -57,7 +57,12 @@ impl Cmdlet for GetRustTlsInfo {
         let (host, port, path) = split_https(&self.uri)?;
         let wait = Duration::from_secs(self.timeout_seconds);
         let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        let config = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| PsError::new(ErrorCategory::SecurityError, "TlsConfig", e.to_string()))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         let name = rustls::pki_types::ServerName::try_from(host.clone())
             .map_err(|e| PsError::new(ErrorCategory::InvalidArgument, "TlsBadHost", format!("{host} is not a server name: {e}")))?;
         let mut conn = rustls::ClientConnection::new(Arc::new(config), name)

@@ -7,6 +7,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:psd1 = Join-Path $module 'Hello.psd1'
     Import-Module $psd1 -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
     $script:hostExe = (Get-Process -Id $PID).Path
     $script:compiled = @(Get-RustCpu -Compiled)
     $script:arm64 = [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64'
@@ -25,7 +26,7 @@ BeforeAll {
         $env:PWRS_CPU_MAX = $cap
         try {
             $body = "try { Import-Module '$psd1' -ErrorAction Stop 3>&1 | ForEach-Object { 'WARNED ' + `$_.Message }; 'IMPORTED'; $then } catch { 'REFUSED ' + `$_.Exception.Message }"
-            @(& $hostExe -NoProfile -NonInteractive -Command $body)
+            @(Invoke-Timed { & $hostExe -NoProfile -NonInteractive -Command ($ChildLimit + $body) } "a child host importing the module under PWRS_CPU_MAX=$cap")
         } finally {
             $env:PWRS_CPU_MAX = $saved
         }

@@ -133,6 +133,64 @@ impl PsEvents {
         Ok(record)
     }
 
+    /// Calls `callback` each time a debugger attaches to this runspace
+    /// through `Debug-Runspace`, which raises the engine event
+    /// `PowerShell.OnDebugAttach` from PowerShell 7.7 on. The callback runs
+    /// at once on the thread that raises the event, `Debug-Runspace`'s own
+    /// pipeline thread, even while a cmdlet of this runspace is busy in
+    /// Rust. That is not this runspace's pipeline thread, so the callback
+    /// sets a flag or signals the code that waits for it, and a call that
+    /// needs the pipeline thread fails there. The engine would throw a
+    /// handler's failure into `Debug-Runspace`, so a panic in the callback
+    /// is written to standard error instead.
+    ///
+    /// The subscription takes the event, as `Register-EngineEvent -Action`
+    /// does, so the runtime then puts it in the runspace's queue, where
+    /// PowerShell puts an event nothing takes: a script's `Wait-Event` and
+    /// `Get-Event` still receive it. It is queued once however many modules
+    /// subscribed, and not when something else takes it, such as an
+    /// `-Action`.
+    ///
+    /// `Ok(None)` before PowerShell 7.7 and in Windows PowerShell, where no
+    /// debugger's attach raises the event. Dropping the subscription
+    /// removes the callback, as for [`PsObject::subscribe`].
+    pub fn on_debug_attach<F>(&self, callback: F) -> PsResult<Option<PsSubscription>>
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        if !crate::engine().at_least(7, 7) {
+            return Ok(None);
+        }
+        self.subscribe_engine(DEBUG_ATTACH, move |_sender: &PsObject, _args: &[PsObject]| {
+            callback();
+            Ok(())
+        })
+        .map(Some)
+    }
+
+    /// Subscribes `callback` to the engine event `source_identifier`, which
+    /// calls it on the raising thread with no sender and the event's
+    /// `PSEventArgs` as its one argument.
+    fn subscribe_engine<F>(&self, source_identifier: &str, callback: F) -> PsResult<PsSubscription>
+    where
+        F: Fn(&PsObject, &[PsObject]) -> PsResult<()> + Send + Sync + 'static,
+    {
+        let _attached = crate::host::attach_current_thread();
+        let name = utf16(source_identifier);
+        let context = Box::into_raw(Box::new(callback)).cast::<c_void>();
+        let mut out = PsHandle::NULL;
+        let mut err = PsHandle::NULL;
+        let status = unsafe {
+            (vtable().engine_event_subscribe)(self.manager.as_raw(), str16(&name), call_callback::<F>, context, release_callback::<F>, &mut out, &mut err)
+        };
+        if let Err(e) = check(status, err) {
+            // The runtime refused it, so the closure is still this call's.
+            drop(unsafe { Box::from_raw(context.cast::<F>()) });
+            return Err(e);
+        }
+        Ok(PsSubscription { handle: unsafe { PsObject::from_raw(out) }, event: source_identifier.to_string(), ended: false })
+    }
+
     /// The loop of [`PsEvents::wait`], waiting on `wake`, which the queue
     /// sets as each record arrives, through a handler removed before this
     /// returns.
@@ -177,6 +235,10 @@ impl PsEvents {
 
 /// How often [`PsEvents::wait`] looks whether the pipeline is stopping.
 const POLL: Duration = Duration::from_millis(50);
+
+/// The engine event `Debug-Runspace` raises as it attaches, from
+/// PowerShell 7.7 on: `PSEngineEvent.OnDebugAttach`.
+const DEBUG_ATTACH: &str = "PowerShell.OnDebugAttach";
 
 /// The `PSEventArgs` queued under `source_identifier`, oldest first.
 fn queued_events(cmdlet: &PsObject, source_identifier: &str) -> PsResult<Vec<PsObject>> {
@@ -423,6 +485,22 @@ mod tests {
             Err(e) => e,
         };
         assert!(refused.to_string().contains("no .NET events"), "{refused}");
+        assert_eq!(Arc::strong_count(&held), 1);
+    }
+
+    /// The fake host is PowerShell 7.7, so the attach callback is
+    /// subscribed, and the host's refusal drops it as an object
+    /// subscription's does.
+    #[test]
+    fn a_refused_debug_attach_callback_is_dropped() {
+        let _host = testing::install();
+        let held = Arc::new(());
+        let kept = held.clone();
+        let refused = match testing::events("manager").on_debug_attach(move || assert!(Arc::strong_count(&kept) > 1)) {
+            Ok(_subscription) => panic!("the fake host has no engine events to subscribe to"),
+            Err(e) => e,
+        };
+        assert!(refused.to_string().contains("no engine events"), "{refused}");
         assert_eq!(Arc::strong_count(&held), 1);
     }
 

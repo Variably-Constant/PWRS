@@ -12,6 +12,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:calc = Join-Path $module 'Calc'
     $script:hostExe = (Get-Process -Id $PID).Path
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
     $info = [System.Runtime.InteropServices.RuntimeInformation]
     $platform = [System.Runtime.InteropServices.OSPlatform]
     $script:onWindows = [IO.Path]::DirectorySeparatorChar -eq '\'
@@ -36,8 +37,8 @@ BeforeAll {
     # message. The command goes encoded, so its quotes reach the child.
     function script:Invoke-Import([string]$psd1, [string]$before = '') {
         $body = $before + "; try { Import-Module '$psd1' -ErrorAction Stop; 'IMPORTED' } catch { 'REFUSED ' + `$_.Exception.GetType().FullName + ': ' + `$_.Exception.Message }"
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
-        @(& $hostExe -NoProfile -NonInteractive -EncodedCommand $encoded) -join "`n"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ChildLimit + $body))
+        @(Invoke-Timed { & $hostExe -NoProfile -NonInteractive -EncodedCommand $encoded } "a child host importing $psd1") -join "`n"
     }
 
     # A child step that puts $folder on PATH and adds it with

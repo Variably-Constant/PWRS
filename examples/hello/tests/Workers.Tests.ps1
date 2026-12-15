@@ -14,25 +14,29 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $script:psd1 = Join-Path $module 'Hello.psd1'
     Import-Module $psd1 -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Runs $Script in a runspace of its own that imports the module, and
     # returns what it wrote to output, progress and error. The import ran
     # the module's import hook, so the module is removed there again, as
-    # Lifecycle.Tests.ps1 counts.
+    # Lifecycle.Tests.ps1 counts. A runspace whose script never ended is
+    # left as it is: the removal and the disposal would wait on it.
     function Invoke-InOwnRunspace([string] $Script) {
         $ps = [powershell]::Create()
         try {
             $null = $ps.AddScript("Import-Module '$psd1' -ErrorAction Stop; $Script")
-            $output = @($ps.Invoke())
+            $output = @(Invoke-Bounded $ps "$Script, in a runspace of its own")
             [pscustomobject]@{
                 Output = $output
                 Progress = @($ps.Streams.Progress)
                 Error = @($ps.Streams.Error)
             }
         } finally {
-            $ps.Commands.Clear()
-            $null = $ps.AddScript('Remove-Module Hello -Force').Invoke()
-            $ps.Dispose()
+            if (Test-ShellDone $ps) {
+                $ps.Commands.Clear()
+                $null = Invoke-Bounded ($ps.AddScript('Remove-Module Hello -Force')) 'Remove-Module in a runspace of its own'
+                $ps.Dispose()
+            }
         }
     }
 
@@ -46,16 +50,17 @@ BeforeAll {
             $null = $ps.AddScript("Import-Module '$psd1' -ErrorAction Stop; $Script")
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $null = $ps.BeginInvoke([System.Management.Automation.PSDataCollection[psobject]]$null, $out)
-            $deadline = [DateTime]::UtcNow.AddSeconds(30)
-            while ((Get-RustParallelStats).Started -lt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 20 }
+            Wait-Until { (Get-RustParallelStats).Started -ge 1 } 30 "an item of $Script to start"
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $ps.Stop()
+            Stop-Bounded $ps "$Script to stop"
             $clock.Stop()
             [pscustomobject]@{ Seconds = $clock.Elapsed.TotalSeconds; State = "$($ps.InvocationStateInfo.State)" }
         } finally {
-            $ps.Commands.Clear()
-            $null = $ps.AddScript('Remove-Module Hello -Force').Invoke()
-            $ps.Dispose()
+            if (Test-ShellDone $ps) {
+                $ps.Commands.Clear()
+                $null = Invoke-Bounded ($ps.AddScript('Remove-Module Hello -Force')) 'Remove-Module in a runspace of its own'
+                $ps.Dispose()
+            }
         }
     }
 }

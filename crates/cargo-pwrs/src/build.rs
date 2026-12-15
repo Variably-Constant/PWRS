@@ -14,6 +14,7 @@ use pwrs_build::{DebugSymbols, Toolchain};
 // installed from the registry could not compile a module without it.
 const RUNTIME_SOURCES: &[(&str, &str)] = &[
     ("Native.cs", include_str!("../dotnet/Pwrs.Runtime/Native.cs")),
+    ("Engine.cs", include_str!("../dotnet/Pwrs.Runtime/Engine.cs")),
     ("RustCmdlet.cs", include_str!("../dotnet/Pwrs.Runtime/RustCmdlet.cs")),
     ("NativeModule.cs", include_str!("../dotnet/Pwrs.Runtime/NativeModule.cs")),
     ("LoadFailure.cs", include_str!("../dotnet/Pwrs.Runtime/LoadFailure.cs")),
@@ -25,6 +26,7 @@ const RUNTIME_SOURCES: &[(&str, &str)] = &[
     ("ProxyBase.cs", include_str!("../dotnet/Pwrs.Runtime/ProxyBase.cs")),
     ("StaticCall.cs", include_str!("../dotnet/Pwrs.Runtime/StaticCall.cs")),
     ("CompleterBase.cs", include_str!("../dotnet/Pwrs.Runtime/CompleterBase.cs")),
+    ("FeedbackBase.cs", include_str!("../dotnet/Pwrs.Runtime/FeedbackBase.cs")),
     ("TransformBase.cs", include_str!("../dotnet/Pwrs.Runtime/TransformBase.cs")),
     ("ValidateScriptText.cs", include_str!("../dotnet/Pwrs.Runtime/ValidateScriptText.cs")),
     ("ValidateWith.cs", include_str!("../dotnet/Pwrs.Runtime/ValidateWith.cs")),

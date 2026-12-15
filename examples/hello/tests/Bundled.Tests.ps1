@@ -9,6 +9,7 @@ BeforeAll {
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     $bundled = Join-Path $module 'Calc'
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 }
 
 Describe 'a bundled module' {
@@ -53,7 +54,7 @@ Describe 'a bundled module' {
             "'same=' + [object]::ReferenceEquals(`$before, `$after[0]); " +
             "'sum=' + (Add-CalcNumber 20 22); " +
             "'greeting=' + (Get-Greeting -Name bundled)"
-        $out = @(& $hostPath -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { "$_" })
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive -Command ($ChildLimit + $script) 2>&1 | ForEach-Object { "$_" } } 'a child host importing Calc, then the module')
         $LASTEXITCODE | Should -Be 0
         $out | Should -Contain 'count=1'
         $out | Should -Contain 'same=True'
@@ -80,7 +81,7 @@ Describe 'a bundled module' {
             "foreach (`$v in @(`$out | Where-Object { `$_ -is [System.Management.Automation.VerboseRecord] -and `$_.Message -like '*already loaded*' })) { 'verbose=' + `$v.Message }; " +
             "foreach (`$m in @(Get-Module -Name Calc -All)) { 'listed=' + `$m.ModuleBase + '|' + `$m.ExportedCommands.Count }; " +
             "'sum=' + (Add-CalcNumber 20 22)"
-        $out = @(& $hostPath -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { "$_" })
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive -Command ($ChildLimit + $script) 2>&1 | ForEach-Object { "$_" } } 'a child host importing a second copy of Calc')
         $LASTEXITCODE | Should -Be 0 -Because ($out -join "`n")
         $out | Should -Contain "verbose=Calc $version is already loaded from $((Get-Item $bundled).FullName), so the copy at $standalone is not loaded."
         @($out | Where-Object { $_ -like 'listed=*' }).Count | Should -Be 2 -Because ($out -join "`n")
@@ -104,7 +105,7 @@ Describe 'a bundled module' {
             "foreach (`$w in `$warnings) { 'warning=' + `$w.Message }; " +
             "'calc=' + @(Get-Module -Name Calc).Count; " +
             "'greeting=' + (Get-Greeting -Name alone)"
-        $out = @(& $hostPath -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { "$_" })
+        $out = @(Invoke-Timed { & $hostPath -NoProfile -NonInteractive -Command ($ChildLimit + $script) 2>&1 | ForEach-Object { "$_" } } 'a child host importing the module without Calc')
         $LASTEXITCODE | Should -Be 0 -Because ($out -join "`n")
         $out | Should -Contain 'warnings=1'
         @($out | Where-Object { $_ -like 'warning=Hello imports without its bundled module Calc, whose import failed: *' }).Count | Should -Be 1 -Because ($out -join "`n")

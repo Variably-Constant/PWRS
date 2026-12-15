@@ -27,7 +27,7 @@ PS> cargo pwrs build --release
 `--release` builds the library with optimizations and with the whole-program LTO that the scaffold's `[profile.release]` turns on, and writes no `.pdb` files. With the author set, the warning is gone, and the last line is the module folder:
 
 ```text
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
 ```
 
 Built for the baseline, as [the chapter before](../fast-on-every-cpu/) builds it, the library loads on any x86-64 computer and runs the widest tier each CPU supports. A build compiled for this computer's own instruction sets, with `-C target-cpu=native`, would fail to import on a computer without them. So the build warns about it, and `publish` refuses it unless `cpu-features` under `[package.metadata.pwrs]` lists them.
@@ -38,16 +38,16 @@ A native library contains every crate it links, so a package that ships the libr
 
 | Crate | Version | License |
 |---|---|---|
-| PoWerRuSt | 1.1.0 | MIT |
-| block-buffer | 0.12.1 | MIT OR Apache-2.0 |
+| PoWerRuSt | 1.2.0 | MIT |
+| block-buffer | 0.12.2 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
-| const-oid | 0.10.2 | Apache-2.0 OR MIT |
-| cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
-| hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
-| pwrs-sys | 1.1.0 | MIT |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 |
+| pwrs-sys | 1.2.0 | MIT |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 
 The build refuses a crate whose license is not among those a module may ship without saying so, the permissive licenses such as MIT and Apache-2.0, until `allowed-licenses` under `[package.metadata.pwrs]` names it. [How To Publish](../../how-to/how-to-publish/#license-notices) covers the rest, such as supplying the text for a crate whose source has none.
@@ -56,9 +56,9 @@ The build refuses a crate whose license is not among those a module may ship wit
 
 ```text
 PS> cargo pwrs publish --release --dry-run
-    Finished `release` profile [optimized] target(s) in 0.02s
-pwrs: module folder C:\Temp\pwrs-tutorial\file-facts\target\pwrs\FileFacts
-packaged C:\Temp\pwrs-tutorial\file-facts\target\pwrs\publish\FileFacts\FileFacts.0.1.0.nupkg
+    Finished `release` profile [optimized] target(s) in 0.03s
+pwrs: module folder C:\Projects\file-facts\target\pwrs\FileFacts
+packaged C:\Projects\file-facts\target\pwrs\publish\FileFacts\FileFacts.0.1.0.nupkg
 ```
 
 `publish` builds the module again, checks its manifest with `Test-ModuleManifest`, and with `--dry-run` packages it with `Compress-PSResource`, as the gallery would receive it, and sends nothing. The package's version is the crate's, `0.1.0`. The dry run runs in PowerShell 7 and needs the `Compress-PSResource` command of PSResourceGet 1.1 or later, which Microsoft's PowerShell 7.4 and later include.
@@ -148,8 +148,8 @@ repository = "https://example.invalid/file-facts"
 crate-type = ["cdylib"]
 
 [dependencies]
-pwrs = { package = "PoWerRuSt", version = "1.1.0" }
-sha2 = "0.11.1"
+pwrs = { package = "PoWerRuSt", version = "1.2.0" }
+sha2 = "0.11.3"
 
 # Whole-program LTO and one codegen unit so pwrs inlines into the
 # cmdlet body. Leave panic = "unwind" as it is: pwrs catches panics at the

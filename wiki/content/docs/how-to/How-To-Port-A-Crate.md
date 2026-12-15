@@ -14,8 +14,8 @@ The module is a separate library crate, made with `cargo pwrs new` as in [Gettin
 crate-type = ["cdylib"]
 
 [dependencies]
-pwrs = { package = "PoWerRuSt", version = "1.1.0" }
-toml = { version = "1.1.8", features = ["preserve_order"] }
+pwrs = { package = "PoWerRuSt", version = "1.2.0" }
+toml = { version = "1.2.3", features = ["preserve_order"] }
 ```
 
 The toml crate sorts a table's keys unless `preserve_order` is on. With it on, a table's keys stay in the order of the text, which is the order PowerShell users expect for an object's properties.
@@ -26,7 +26,7 @@ Each task the crate performs that a script would use becomes a cmdlet, named wit
 
 The crate reads a whole document at once, while `Get-Content` writes a file one line at a time. So `process` collects each string the cmdlet is given, and `end` reads them as one document:
 
-```rust
+```rust,ignore
 #[cmdlet(verb = "ConvertFrom", noun = "Toml", output = ["System.Management.Automation.PSCustomObject", "System.Collections.Specialized.OrderedDictionary"])]
 #[derive(Default)]
 pub struct ConvertFromToml {
@@ -92,7 +92,7 @@ Each value the crate returns becomes the .NET value a script would use for it:
 
 Scalars convert with `into_ps`. A table has no fixed shape, so the module builds it at run time with `new_psobject` and `add_note`, as [How To Call .NET From Rust](How-To-Call-DotNet-From-Rust.md#building-psobjects-by-hand) shows. `new_psobject` makes a plain PSCustomObject when it is given an empty name. A type with a fixed set of fields is better declared as a `#[psclass]`, as in [How To Return Objects](How-To-Return-Objects.md). An array is a `Vec<PsObject>`, which `into_ps` turns into an `object[]`:
 
-```rust
+```rust,ignore
 fn value(&self, value: Value, path: &str) -> PsResult<PsObject> {
     match value {
         Value::String(text) => text.into_ps(),
@@ -124,7 +124,7 @@ ConvertFrom-Toml: Name and name differ only in case, but property names must dif
 
 `ConvertTo-Toml` takes any object, so it first checks what kind of object it has. `PsObject::type_tag()` returns the type of a string, number, date or other scalar in one call into .NET. Only an object with no tag needs more calls:
 
-```rust
+```rust,ignore
 fn value(&self, value: &PsObject, path: &str, level: i64) -> PsResult<Value> {
     Ok(match value.type_tag()? {
         PS_TYPE_STRING => Value::String(String::from_ps(value)?),
@@ -145,7 +145,7 @@ fn value(&self, value: &PsObject, path: &str, level: i64) -> PsResult<Value> {
 
 `kind_of` calls the object's `GetType()` and reads the type's name, whether it is an enum, and whether it implements `IDictionary` or `IEnumerable`. A dictionary's keys come from its `Keys` property, and `PsHashtable::get` reads each value. Any other object is read through the properties that `$object.PSObject.Properties` returns in script, for a PSCustomObject and a .NET object alike:
 
-```rust
+```rust,ignore
 for property in Vec::<PsObject>::from_ps(&value.get("PSObject")?.get("Properties")?)? {
     let name = String::from_ps(&property.get("Name")?)?;
     self.add(&mut table, name, &property.get("Value")?, path, level)?;
@@ -202,7 +202,7 @@ name = "demo"
 
 The crate's error type becomes an error record: a category, an id a script can test for, and a message that says what is wrong and where. The toml crate reports where reading stopped as a byte offset, which the module turns into a line and a column. The crate's own report, which draws the line and marks the place, becomes the record's details:
 
-```rust
+```rust,ignore
 fn parse_error(text: &str, error: &toml::de::Error) -> PsError {
     let place = match error.span() {
         Some(span) => {
@@ -248,18 +248,18 @@ The module's library contains the ported crate and every crate it depends on, so
 
 | Crate | Version | License |
 |---|---|---|
-| PoWerRuSt | 1.1.0 | MIT |
+| PoWerRuSt | 1.2.0 | MIT |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
-| hashbrown | 0.17.1 | MIT OR Apache-2.0 |
-| indexmap | 2.14.2 | Apache-2.0 OR MIT |
-| pwrs-sys | 1.1.0 | MIT |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
-| serde_spanned | 1.1.2 | MIT OR Apache-2.0 |
-| toml | 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_datetime | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
-| winnow | 1.0.4 | MIT |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT |
+| pwrs-sys | 1.2.0 | MIT |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
+| winnow | 1.0.5 | MIT |
 
 The build allows each of these licenses by default, so the module lists none of them. A crate under any other license stops the build until `allowed-licenses` names it. When a crate compiles C or C++ code whose license files are not among the crate's own, the module lists them for the notices to quote, as [How To Publish](How-To-Publish.md#license-notices) shows.
 

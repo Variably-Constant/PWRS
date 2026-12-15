@@ -18,7 +18,7 @@ Set-Content both.txt "one`r`ntwo`nthree" -NoNewline
 
 `#[psclass]` on a struct makes it a .NET class PowerShell can show, store and pass along. Each field becomes a property, named in PascalCase, and each field's `///` comment describes it:
 
-```rust
+```rust,ignore
 /// What Measure-FileFactsText found in one file.
 #[psclass(name = "FileFacts.TextFacts", columns = ["Name", "Lines", "Words", "Bytes", "LineEnding"])]
 #[derive(Default, Clone)]
@@ -43,7 +43,7 @@ pub struct TextFacts {
 
 A class is copied by default. When the command writes one, every field is copied into a .NET object, and nothing of it stays in Rust: reading a property is as fast as reading any .NET object's. Writing it is one line:
 
-```rust
+```rust,ignore
             if let Some(text) = read_text(ps, file)? {
                 ps.write(TextFacts::of(file, &text))?;
             }
@@ -51,7 +51,7 @@ A class is copied by default. When the command writes one, every field is copied
 
 `TextFacts::of` is an ordinary Rust function in its own `impl TextFacts` block that counts the lines, words and bytes and works out the line ending. The module lists every class it writes in `export_module!`:
 
-```rust
+```rust,ignore
 pwrs::export_module! {
     name: "FileFacts",
     cmdlets: [MeasureText, NewIndex, ShowText, RemoveEmpty],
@@ -80,6 +80,7 @@ both.txt      3     3    14 Mixed
 `#[psenum]` on a Rust enum makes it a .NET enum:
 
 ```rust
+# use pwrs::prelude::*;
 /// How the lines of a file end.
 #[psenum(name = "FileFacts.LineEnding")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -148,7 +149,7 @@ LineEnding : Lf
 
 Some results are too big or too busy to copy. An index of every word in a set of files is one: a script searches it now and then, and copying all of it into .NET for each search would waste the work. A proxy class leaves the value in Rust. PowerShell gets a small .NET object that points at it, and each property read or method call runs in Rust:
 
-```rust
+```rust,ignore
 /// The words of a set of files, stored in Rust, with the places each one
 /// appears.
 #[psclass(name = "FileFacts.WordIndex", mode = proxy, view = summary)]
@@ -169,7 +170,7 @@ pub struct WordIndex {
 
 `#[psmethods]` on an `impl` block makes its `pub fn`s into methods a script can call. A method that takes `&self` runs against the object's value in Rust:
 
-```rust
+```rust,ignore
 /// The methods a script calls on a FileFacts.WordIndex.
 #[psmethods]
 impl WordIndex {
@@ -193,7 +194,7 @@ impl WordIndex {
 
 The new command `New-FileFactsIndex` reads each file in `process` and writes the finished index in `end`, once:
 
-```rust
+```rust,ignore
     fn end(&mut self, ps: &Pipeline<'_>) -> PsResult<()> {
         ps.write(std::mem::take(&mut self.index))
     }
@@ -226,6 +227,7 @@ The value in Rust is freed when PowerShell's garbage collector frees the object,
 `Find` returns `WordPlace` objects, a small copied class. `show` gives it a text form, used wherever PowerShell turns the object into a string, such as inside a quoted string or a property of another object:
 
 ```rust
+# use pwrs::prelude::*;
 /// One place a word appears.
 #[psclass(name = "FileFacts.WordPlace", show = "{File}:{Line}")]
 #[derive(Default, Clone)]

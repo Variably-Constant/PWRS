@@ -9,6 +9,7 @@ BeforeAll {
     $module = $env:PWRS_MODULE
     if (-not $module) { throw 'PWRS_MODULE is not set' }
     Import-Module (Join-Path $module 'Hello.psd1') -Force -ErrorAction Stop
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
     $script:moduleRoot = (Resolve-Path -LiteralPath $module).ProviderPath
     $file = if ([IO.Path]::DirectorySeparatorChar -eq '\') { 'hello-helper.exe' } else { 'hello-helper' }
     $script:shipped = @(Get-ChildItem -LiteralPath (Join-Path $module 'runtimes') -Recurse -Filter $file -File)
@@ -76,7 +77,7 @@ Describe 'A helper the module ships' {
 
     It 'starts from the same copy in another process, as Windows stores a notification icon''s settings by that path' {
         $exe = (Get-Process -Id $PID).Path
-        $there = & $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where"
+        $there = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where") } 'a child host running Invoke-HelloHelper where'
         $there | Should -Be (Invoke-HelloHelper where)
     }
 
@@ -97,7 +98,7 @@ Describe 'A helper the module ships' {
         try {
             # Each process removes them at its first start of the helper.
             $exe = (Get-Process -Id $PID).Path
-            $null = & $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where"
+            $null = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where") } 'a child host staging the helper'
             Test-Path -LiteralPath $older | Should -BeFalse
             Test-Path -LiteralPath $otherHelper | Should -BeTrue
             Test-Path -LiteralPath $unmarked | Should -BeTrue
@@ -116,13 +117,13 @@ Describe 'A helper the module ships' {
         Copy-Item -LiteralPath $moduleRoot -Destination $copy -Recurse
         $gone = $null
         try {
-            $gone = Get-HelperFolder (& $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $copy 'Hello.psd1')'; Invoke-HelloHelper where")
+            $gone = Get-HelperFolder (Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $copy 'Hello.psd1')'; Invoke-HelloHelper where") } 'a child host running the copy''s Invoke-HelloHelper where')
             $gone | Should -Not -Be $own
             # Each helper folder names the module folder it was staged from.
             Get-Content -LiteralPath (Join-Path $gone 'module-folder.txt') -Raw | Should -BeLike "*$(Split-Path -Leaf $copy)"
             Remove-Item -LiteralPath $copy -Recurse -Force
             # The next process to stage a helper removes it.
-            $null = & $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where"
+            $null = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where") } 'a child host staging the helper'
             Test-Path -LiteralPath $gone | Should -BeFalse
             Test-Path -LiteralPath (Join-Path $own 'module-folder.txt') | Should -BeTrue
         } finally {
@@ -145,7 +146,7 @@ Describe 'A helper the module ships' {
         }
         try {
             $exe = (Get-Process -Id $PID).Path
-            $null = & $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where"
+            $null = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $moduleRoot 'Hello.psd1')'; Invoke-HelloHelper where") } 'a child host staging the helper'
             Test-Path -LiteralPath $old | Should -BeFalse
             Test-Path -LiteralPath $new | Should -BeTrue
             Test-Path -LiteralPath $other | Should -BeTrue
@@ -185,7 +186,7 @@ Describe 'A helper the module ships' {
                 ([IO.File]::GetUnixFileMode($helper) -band [IO.UnixFileMode]'UserExecute, GroupExecute, OtherExecute') | Should -Be 0
             }
             $exe = (Get-Process -Id $PID).Path
-            $ran = & $exe -NoProfile -NonInteractive -Command "Import-Module '$(Join-Path $copy 'Hello.psd1')'; Invoke-HelloHelper echo from the copy"
+            $ran = Invoke-Timed { & $exe -NoProfile -NonInteractive -Command ($ChildLimit + "Import-Module '$(Join-Path $copy 'Hello.psd1')'; Invoke-HelloHelper echo from the copy") } 'a child host running the copy''s helper'
             $ran | Should -Be 'from the copy'
         } finally {
             Remove-Item -LiteralPath $copy -Recurse -Force

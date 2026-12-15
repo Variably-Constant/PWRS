@@ -15,6 +15,7 @@ BeforeAll {
     $manifest = Join-Path $module 'Hello.psd1'
     Import-Module $manifest -Force -ErrorAction Stop
     $script:manifest = $manifest
+    . (Join-Path $PSScriptRoot 'Limits.ps1')
 
     # Written for the C# the Windows PowerShell compiler accepts, so
     # no expression-bodied members.
@@ -121,12 +122,16 @@ namespace Pwrs.Tests
             $shell = [System.Management.Automation.PowerShell]::Create()
             $shell.Runspace = $runspace
             $null = $shell.AddScript("Import-Module '$script:manifest' -ErrorAction Stop; try { $command } finally { Remove-Module Hello }")
-            $null = $shell.Invoke()
+            $null = Invoke-Bounded $shell "$command, in a recording host's runspace"
             if ($shell.Streams.Error.Count -gt 0) { throw $shell.Streams.Error[0].Exception }
             , @($fake.Recorded.Calls)
         } finally {
-            if ($shell) { $shell.Dispose() }
-            $runspace.Close()
+            # A runspace whose command never ended is left open: closing
+            # it would wait on the command.
+            if (-not $shell -or (Test-ShellDone $shell)) {
+                if ($shell) { $shell.Dispose() }
+                $runspace.Close()
+            }
         }
     }
 

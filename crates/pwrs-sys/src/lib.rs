@@ -146,6 +146,54 @@ pub const PS_TASK_FAULT: PsTaskOutcome = 1;
 /// Canceled.
 pub const PS_TASK_CANCEL: PsTaskOutcome = 2;
 
+/// What a feedback provider is asked about, as `pwrs_feedback_invoke`
+/// receives it from the engine's `FeedbackContext`. The strings are
+/// borrowed for the call.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PsFeedbackContext {
+    /// The context's `FeedbackTrigger` value: 1 success, 2 a command not
+    /// found, 6 another error.
+    pub trigger: u32,
+    pub command_line: PsStr16,
+    /// The current location, as `$PWD` shows it.
+    pub location: PsStr16,
+    /// 1 when the command line ended with an error, whose fields follow.
+    pub has_error: u8,
+    /// The record's `FullyQualifiedErrorId`.
+    pub error_id: PsStr16,
+    /// Its `System.Management.Automation.ErrorCategory` value.
+    pub error_category: u32,
+    pub error_message: PsStr16,
+    /// The full name of its exception's type.
+    pub error_type: PsStr16,
+}
+
+/// Which PowerShell a module runs in, as `engine_info` writes it.
+pub type PsEdition = u32;
+/// PowerShell 7 and later, on .NET.
+pub const PS_EDITION_CORE: PsEdition = 0;
+/// Windows PowerShell 5.1, on .NET Framework.
+pub const PS_EDITION_DESKTOP: PsEdition = 1;
+
+/// The PowerShell a module runs in, as `engine_info` writes it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PsEngineInfo {
+    /// PowerShell's version, such as 7.7.0, or 5.1.26100 in Windows
+    /// PowerShell, whose third part is its build.
+    pub ps_major: u32,
+    pub ps_minor: u32,
+    pub ps_patch: u32,
+    /// [`PS_EDITION_CORE`] or [`PS_EDITION_DESKTOP`].
+    pub edition: PsEdition,
+    /// The version of the .NET PowerShell runs on: .NET's, such as
+    /// 11.0.0, or .NET Framework's, such as 4.8.9363.
+    pub dotnet_major: u32,
+    pub dotnet_minor: u32,
+    pub dotnet_patch: u32,
+}
+
 /// Per-module descriptor the build tool reads from the built cdylib.
 /// JSON, produced by the proc macros; the C# generator consumes it.
 #[repr(C)]
@@ -798,6 +846,33 @@ pub struct HostVTable {
     /// Windows PowerShell 5.1, which has none. Keys compare as a
     /// `Hashtable`'s do, by case.
     pub ordered_table_new: unsafe extern "C" fn(out: *mut PsHandle, err: *mut PsHandle) -> PsStatus,
+
+    // ---- the engine (any thread) ----
+    /// Writes the running PowerShell's version and edition and the
+    /// version of the .NET it runs on to `out`.
+    pub engine_info: unsafe extern "C" fn(out: *mut PsEngineInfo, err: *mut PsHandle) -> PsStatus,
+    /// Subscribes `callback` to the engine event `source_identifier` of
+    /// `manager`, a `PSEventManager`, as a handler `Register-EngineEvent`
+    /// would run, and writes the subscription's handle to `out`, which
+    /// `object_event_unsubscribe` removes. Each raise calls `callback` on
+    /// the raising thread with no sender and an `object[]` holding the
+    /// event's `PSEventArgs`. The engine throws a handler's exception into
+    /// the command that raised the event, so an error `callback` reports
+    /// is written to standard error instead. The subscriber takes the
+    /// event, so after `callback` the runtime adds it to the manager's
+    /// queue, as the manager queues an event nothing takes, unless it is
+    /// queued already or a subscriber other than a module runtime's own
+    /// took or forwarded it. `context` is owned as `object_event_subscribe`
+    /// owns it.
+    pub engine_event_subscribe: unsafe extern "C" fn(
+        manager: PsHandle,
+        source_identifier: PsStr16,
+        callback: PsEventCallback,
+        context: *mut c_void,
+        release: unsafe extern "C" fn(*mut c_void),
+        out: *mut PsHandle,
+        err: *mut PsHandle,
+    ) -> PsStatus,
 }
 
 /// What `object_event_subscribe` calls on the raising thread for each
@@ -883,6 +958,13 @@ pub mod exports {
     /// argument. The runtime binds it optionally, so a module built
     /// before it existed still loads.
     pub const VALIDATE_INVOKE: &str = "pwrs_validate_invoke";
+    /// `extern "C" fn(feedback_id: u32, context: *const PsFeedbackContext, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus`;
+    /// runs a `#[feedback]` provider on a thread of PowerShell's pool and
+    /// writes its feedback to `out`: an `object[]` of the header, the
+    /// actions as a `string[]`, the footer or null, and the layout, 0 for
+    /// portrait and 1 for landscape, or null for none. The runtime binds
+    /// it optionally, so a module built before it existed still loads.
+    pub const FEEDBACK_INVOKE: &str = "pwrs_feedback_invoke";
     pub const DYNPARAMS_INVOKE: &str = "pwrs_dynparams_invoke";
     /// `extern "C" fn(provider_id: u32, op: u32, instance: *mut c_void, args: PsHandle, out: *mut PsHandle, err: *mut PsHandle) -> PsStatus`;
     /// runs one provider operation against the current drive's instance

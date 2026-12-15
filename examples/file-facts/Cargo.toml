@@ -17,4 +17,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pwrs = { package = "PoWerRuSt", path = "../../crates/pwrs" }
-sha2 = "0.11.1"
+sha2 = "0.11.3"

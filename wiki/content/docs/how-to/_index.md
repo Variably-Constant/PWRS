@@ -13,6 +13,7 @@ Task-oriented recipes. Each page solves one concrete problem and assumes the bas
   {{< card link="how-to-return-objects/" title="How To Return Objects" subtitle="Copied, proxy and psobject classes, enums, default views, and when to pick which." >}}
   {{< card link="how-to-write-a-provider/" title="How To Write A Provider" subtitle="The Provider trait mapped onto NavigationCmdletProvider, with an in-memory filesystem." >}}
   {{< card link="how-to-add-completers-and-dynamic-parameters/" title="How To Add Completers, Transforms And Dynamic Parameters" subtitle="Tab completion, arguments changed before binding, and parameters that depend on others." >}}
+  {{< card link="how-to-add-a-feedback-provider/" title="How To Add A Feedback Provider" subtitle="Suggestions PowerShell shows after a command line fails, from a Rust function." >}}
   {{< card link="how-to-call-dotnet-from-rust/" title="How To Call .NET From Rust" subtitle="Properties, methods, statics, constructors, script blocks, commands, and zero-copy arrays." >}}
   {{< card link="how-to-use-threads/" title="How To Use Threads" subtitle="The pipeline-thread rule, stream_from_thread, workers, par_map, and cancellation." >}}
   {{< card link="how-to-run-work-as-a-job/" title="How To Run Work As A Job" subtitle="Rust work as a job the job cmdlets see, -AsJob in two modes, and work shared with the pipeline." >}}

@@ -1549,6 +1549,9 @@ pub fn shell_source(
     for t in &m.transforms {
         s.push_str(&transform_class_source(module_class, t));
     }
+    for f in &m.feedback {
+        s.push_str(&feedback_class_source(module_class, &m.name, f));
+    }
     if m.cmdlets.iter().any(|c| c.params.iter().any(|p| p.validate_with)) {
         s.push_str(&validate_with_class_source(module_class));
     }
@@ -1573,7 +1576,17 @@ fn lifecycle_class_source(module_class: &str, m: &Module) -> String {
     }
     let mut s = String::new();
     s.push_str("    public sealed class PwrsModuleLifecycle : IModuleAssemblyInitializer\n    {\n");
-    s.push_str(&format!("        public void OnImport() => {module_class}.Native.Imported();\n\n"));
+    if m.feedback.is_empty() {
+        s.push_str(&format!("        public void OnImport() => {module_class}.Native.Imported();\n\n"));
+    } else {
+        // Windows PowerShell has no feedback providers, so its shell
+        // gives the runtime none.
+        let providers: Vec<String> = m.feedback.iter().map(|f| format!("new {}()", feedback_class(f.id))).collect();
+        s.push_str("#if NET\n        public void OnImport()\n        {\n");
+        s.push_str(&format!("            {module_class}.Native.Provide({});\n", providers.join(", ")));
+        s.push_str(&format!("            {module_class}.Native.Imported();\n        }}\n#else\n"));
+        s.push_str(&format!("        public void OnImport() => {module_class}.Native.Imported();\n#endif\n\n"));
+    }
     // Found by reflection, because on Windows PowerShell every module in
     // the process uses the runtime loaded first, and one from an earlier
     // cargo-pwrs has no such method: a direct call would fail the
@@ -1636,6 +1649,34 @@ fn validate_with_class_source(module_class: &str) -> String {
     s.push_str(&format!("        public {VALIDATE_WITH_CLASS}(int cmdletId, int parameter) : base(cmdletId, parameter) {{ }}\n"));
     s.push_str(&format!("        protected override Pwrs.NativeModule Module => {module_class}.Native;\n"));
     s.push_str("    }\n\n");
+    s
+}
+
+/// The class of the feedback provider with id `id`.
+fn feedback_class(id: u32) -> String {
+    format!("PwrsFeedback{id}")
+}
+
+/// The IFeedbackProvider subclass for one `#[feedback]` provider, in
+/// PowerShell 7's shell alone. Its id is fixed by the module's and the
+/// provider's names, so every build and every process registers the same
+/// one.
+fn feedback_class_source(module_class: &str, module_name: &str, f: &crate::descriptor::FeedbackProvider) -> String {
+    let class = feedback_class(f.id);
+    let id = module_guid(&format!("{module_name}/feedback/{}", f.name));
+    let mut s = String::new();
+    s.push_str("#if NET\n");
+    s.push_str(&format!("    public sealed class {class} : Pwrs.FeedbackBase\n    {{\n"));
+    s.push_str(&format!("        protected override Pwrs.NativeModule Module => {module_class}.Native;\n"));
+    s.push_str(&format!("        protected override uint FeedbackId => {};\n", f.id));
+    s.push_str(&format!("        public override System.Guid Id {{ get; }} = new System.Guid({});\n", cs_str(&id)));
+    s.push_str(&format!("        public override string Name => {};\n", cs_str(&f.name)));
+    s.push_str(&format!("        public override string Description => {};\n", cs_str(&f.description)));
+    s.push_str(&format!(
+        "        public override System.Management.Automation.Subsystem.Feedback.FeedbackTrigger Trigger => (System.Management.Automation.Subsystem.Feedback.FeedbackTrigger){};\n",
+        f.trigger
+    ));
+    s.push_str("    }\n#endif\n\n");
     s
 }
 
@@ -2693,6 +2734,7 @@ mod tests {
             classes: Vec::new(),
             completers: Vec::new(),
             transforms: Vec::new(),
+            feedback: Vec::new(),
             providers: Vec::new(),
             on_import: false,
             on_remove: false,
@@ -3694,6 +3736,7 @@ mod tests {
             classes: Vec::new(),
             completers: Vec::new(),
             transforms: Vec::new(),
+            feedback: Vec::new(),
             providers: Vec::new(),
             on_import: false,
             on_remove: false,
@@ -3708,6 +3751,32 @@ mod tests {
     /// failing, and runs the removal from its removal block; it does not
     /// call ReloadNative, since the import hook reloads. A module without
     /// hooks has neither, and calls ReloadNative after the import.
+    /// A feedback provider is a class of PowerShell 7's shell alone, with an
+    /// id fixed by the module's and the provider's names, and the shell's
+    /// import hook hands it to the runtime before the import runs. A module
+    /// with a provider and no hook has the lifecycle class all the same.
+    #[test]
+    fn a_feedback_provider_is_a_powershell_7_class_the_import_hook_gives_the_runtime() {
+        let feedback = vec![crate::descriptor::FeedbackProvider { id: 0, name: "Hints".to_string(), description: "Suggests things".to_string(), trigger: 6 }];
+        let module = Module { feedback, ..demo_module() };
+        assert!(module.has_hooks());
+        let shell = unplanned(&module, "demo");
+        let id = module_guid("Demo/feedback/Hints");
+        for piece in [
+            "#if NET\n    public sealed class PwrsFeedback0 : Pwrs.FeedbackBase\n".to_string(),
+            "        protected override uint FeedbackId => 0;\n".to_string(),
+            format!("        public override System.Guid Id {{ get; }} = new System.Guid(@\"{id}\");\n"),
+            "        public override string Name => @\"Hints\";\n".to_string(),
+            "        public override string Description => @\"Suggests things\";\n".to_string(),
+            "Trigger => (System.Management.Automation.Subsystem.Feedback.FeedbackTrigger)6;\n    }\n#endif\n".to_string(),
+            "#if NET\n        public void OnImport()\n        {\n            PwrsModule.Native.Provide(new PwrsFeedback0());\n            PwrsModule.Native.Imported();\n        }\n#else\n        public void OnImport() => PwrsModule.Native.Imported();\n#endif\n".to_string(),
+        ] {
+            assert!(shell.contains(&piece), "no `{piece}` in\n{shell}");
+        }
+        assert_eq!(id, module_guid("Demo/feedback/Hints"));
+        assert_ne!(id, module_guid("Demo/feedback/Other"));
+    }
+
     #[test]
     fn a_module_with_hooks_removes_from_its_script_and_one_without_reloads_from_it() {
         for (on_import, on_remove, on_load, on_unload) in [(true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
